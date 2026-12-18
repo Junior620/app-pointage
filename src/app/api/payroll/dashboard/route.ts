@@ -7,6 +7,20 @@ import { todayDate } from "@/lib/utils";
 
 const DAY = 86_400_000;
 
+/** Cotisations CNPS des bulletins : part salariale (PV) et part patronale (PF, PV, AT). */
+function cnpsOf(slips: unknown[]): { cnpsEmployee: number; cnpsEmployer: number } {
+  let cnpsEmployee = 0;
+  let cnpsEmployer = 0;
+  for (const lines of slips) {
+    for (const l of (Array.isArray(lines) ? lines : []) as { code?: string; deduction?: number; employer?: number }[]) {
+      if (!l.code?.startsWith("CNPS_")) continue;
+      cnpsEmployee += l.deduction ?? 0;
+      cnpsEmployer += l.employer ?? 0;
+    }
+  }
+  return { cnpsEmployee, cnpsEmployer };
+}
+
 /** Tableau de bord RH et Direction (cahier des charges §3.7). */
 export const GET = payrollRoute(async (_req, ctx) => {
   const { db } = ctx;
@@ -34,7 +48,7 @@ export const GET = payrollRoute(async (_req, ctx) => {
     }),
     db.payrollPeriod.findMany({
       where: { employer: { structure: { in: structures } }, month: { gte: firstMonth } },
-      include: { employer: { select: { structure: true } }, payslips: { select: { employeeId: true, version: true, status: true, gross: true, net: true, employerCharges: true, employerCost: true } } },
+      include: { employer: { select: { structure: true } }, payslips: { select: { employeeId: true, version: true, status: true, gross: true, net: true, employerCharges: true, employerCost: true, lines: true } } },
       orderBy: { month: "asc" },
     }),
     db.payrollAttendanceDay.findMany({
@@ -67,6 +81,7 @@ export const GET = payrollRoute(async (_req, ctx) => {
       employerCharges: cur.reduce((a, x) => a + x.employerCharges, 0),
       employerCost: cur.reduce((a, x) => a + x.employerCost, 0),
       net: cur.reduce((a, x) => a + x.net, 0),
+      ...cnpsOf(cur.map((x) => x.lines)),
     };
   });
   const statusCount: Record<string, number> = {};

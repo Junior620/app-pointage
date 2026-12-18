@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Banknote, Building2, CalendarDays, LogIn, LogOut, ShieldAlert, Users, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, Banknote, Building2, CalendarDays, HandCoins, LogIn, LogOut, ShieldAlert, ShieldCheck, Users, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { StatTile } from "@/components/ui/StatTile";
@@ -16,7 +16,7 @@ import { DAY_CODES, PAYROLL_ROLE_LABELS, PERIOD_STATUS_ORDER, fmtMoney, monthLab
 import { PeriodStatusBadge } from "@/components/payroll/status";
 import type { PayrollDayCode, PayrollPeriodStatus } from "@prisma/client";
 
-type Trend = { structure: string; month: string; status: PayrollPeriodStatus; count: number; gross: number; employerCharges: number; employerCost: number; net: number };
+type Trend = { structure: string; month: string; status: PayrollPeriodStatus; count: number; gross: number; employerCharges: number; employerCost: number; net: number; cnpsEmployee: number; cnpsEmployer: number };
 type Dashboard = {
   month: string;
   structures: string[];
@@ -52,7 +52,10 @@ function Content({ me }: { me: PayrollMe }) {
   const latest = new Map<string, Trend>();
   for (const t of data.trend) if (t.count > 0) latest.set(t.structure, t);
   const lastRows = [...latest.values()];
-  const sum = (k: keyof Pick<Trend, "gross" | "employerCharges" | "employerCost">) => lastRows.reduce((a, t) => a + t[k], 0);
+  const sum = (k: keyof Pick<Trend, "gross" | "employerCharges" | "employerCost" | "net" | "cnpsEmployee" | "cnpsEmployer">) => lastRows.reduce((a, t) => a + t[k], 0);
+  const money = (n: number) => (lastRows.length ? fmtMoney(n) : "–");
+  const lastMonths = [...new Set(lastRows.map((t) => t.month))].sort();
+  const period = lastRows.length ? `${lastMonths.map(monthLabel).join(", ")} · FCFA` : "Aucune paie calculée";
   const months = [...new Set(data.trend.map((t) => t.month))].sort();
   const maxCost = Math.max(1, ...months.map((m) => data.trend.filter((t) => t.month === m).reduce((a, t) => a + t.employerCost, 0)));
   const legalName = (s: string) => me.employers.find((e) => e.structure === s)?.legalName ?? s;
@@ -83,11 +86,19 @@ function Content({ me }: { me: PayrollMe }) {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         <StatTile icon={Users} label="Effectif" value={data.total} tone="brand" sub={Object.entries(data.headcount).map(([s, n]) => `${legalName(s)} ${n}`).join(" · ")} href="/payroll/employees" />
-        <StatTile icon={Wallet} label="Masse salariale brute" value={lastRows.length ? fmtMoney(sum("gross")) : "–"} tone="violet" sub={lastRows.length ? `Dernier mois calculé · FCFA` : "Aucune paie calculée"} />
-        <StatTile icon={Banknote} label="Charges patronales" value={lastRows.length ? fmtMoney(sum("employerCharges")) : "–"} tone="warning" sub="FCFA" />
-        <StatTile icon={Building2} label="Coût global employeur" value={lastRows.length ? fmtMoney(sum("employerCost")) : "–"} tone="info" sub="FCFA" />
+        <StatTile icon={Wallet} label="Salaire brut global" value={money(sum("gross"))} tone="violet" sub={period} />
+        <StatTile
+          icon={ShieldCheck}
+          label="CNPS globale"
+          value={money(sum("cnpsEmployee") + sum("cnpsEmployer"))}
+          tone="success"
+          sub={lastRows.length ? `Salariés ${fmtMoney(sum("cnpsEmployee"))} · employeur ${fmtMoney(sum("cnpsEmployer"))}` : period}
+        />
+        <StatTile icon={Banknote} label="Charges patronales globales" value={money(sum("employerCharges"))} tone="warning" sub={period} />
+        <StatTile icon={HandCoins} label="Net à payer global" value={money(sum("net"))} tone="brand" sub={period} />
+        <StatTile icon={Building2} label="Coût global employeur" value={money(sum("employerCost"))} tone="info" sub={period} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
