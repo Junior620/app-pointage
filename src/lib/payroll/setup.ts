@@ -4,7 +4,7 @@ import type { TenantScope } from "@/lib/tenant";
 import { DEFAULT_EFFECTIVE_FROM, DEFAULT_RUBRICS, EXTRA_PARAMETER_DEFS, PARAMETER_DEFS } from "./defaults";
 import { utcDay } from "./months";
 
-/** Préfixe de matricule paie par défaut (cahier des charges : SCPB-001, AFR-001). */
+/** Préfixe de matricule paie par défaut (matricules SCPB/…, AFR/…). */
 const MATRICULE_PREFIX: Partial<Record<Structure, string>> = { SCPB: "SCPB", AFREXIA: "AFR", GOLDENBEANS: "GB" };
 
 /**

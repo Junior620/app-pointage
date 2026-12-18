@@ -688,7 +688,7 @@ function EmployerModal({ employer, onClose }: { employer: Employer; onClose: (re
         <Field label="Taux accidents du travail (%)" hint="Selon la classe de risque notifiée par la CNPS.">
           {(id) => <Input id={id} type="number" step="0.01" value={v.atRate} onChange={(e) => setV({ ...v, atRate: Number(e.target.value) })} />}
         </Field>
-        <Field label="Préfixe des matricules paie" hint="SCPB-001, AFR-001… Ne changez pas en cours d'année.">
+        <Field label="Préfixe des matricules paie" hint="Début des matricules : SCPB/LOGI/001/2024. Ne changez pas en cours d'année.">
           {(id) => <Input id={id} value={v.matriculePrefix} onChange={(e) => setV({ ...v, matriculePrefix: e.target.value.toUpperCase() })} maxLength={10} />}
         </Field>
         <Field label="Établissements" hint="Un par ligne : siège, bureaux, sites." className="sm:col-span-2">

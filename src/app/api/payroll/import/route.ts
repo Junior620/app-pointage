@@ -122,11 +122,11 @@ export const POST = payrollRoute(async (req, ctx) => {
           },
         });
       }
-      const payrollMatricule = await nextPayrollMatricule(db, structure);
       const d = (k: string) => {
         const v = cellDate(raw[k]);
         return v ? new Date(`${v}T00:00:00.000Z`) : null;
       };
+      const payrollMatricule = await nextPayrollMatricule(db, structure, { department: data.department || employee.service, hireDate: d("hireDate") });
       await db.payrollProfile.create({
         data: {
           organizationId: org.id,
