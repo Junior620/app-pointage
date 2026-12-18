@@ -217,27 +217,6 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
   });
 
   let y = lastTableY(doc, 200) + 7;
-
-  // Charges patronales affichées pour information (ne modifient pas le net) : le FNE.
-  const employerInfo = p.lines.filter((l) => l.section === "EMPLOYER" && l.code === "FNE" && l.employer > 0);
-  if (employerInfo.length > 0) {
-    autoTable(doc, {
-      startY: y - 3,
-      margin: { left: L, right: 210 - (L + W) },
-      tableWidth: W,
-      head: [["CHARGE PATRONALE (pour information, non retenue)", "BASE", "TAUX", "MONTANT"]],
-      body: employerInfo.map((l) => [l.label + " (FNE)", m(l.base), l.rate ?? "", m(l.employer)]),
-      theme: "grid",
-      styles: { font: "helvetica", fontSize: 7.8, cellPadding: 1.1, textColor: PDF_COLORS.ink, lineColor: [60, 60, 60], lineWidth: 0.15 },
-      headStyles: { fillColor: [241, 245, 249], textColor: PDF_COLORS.ink, fontStyle: "bold", fontSize: 7 },
-      columnStyles: { 0: { cellWidth: 70 }, 1: { cellWidth: 27, halign: "right" }, 2: { cellWidth: 22, halign: "center" }, 3: { halign: "right" } },
-      didParseCell: (data) => {
-        if (data.section === "head" && data.column.index > 0) data.cell.styles.halign = data.column.index === 2 ? "center" : "right";
-      },
-    });
-    y = lastTableY(doc, y) + 7;
-  }
-
   doc.setFontSize(8.5);
   doc.setFont("helvetica", "bold");
   doc.text("Mode de paiement", L, y);
