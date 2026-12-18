@@ -386,6 +386,7 @@ Compteurs « à traiter » (heures sup, autorisations et missions en attente) : 
 | 2026-10-29 | §3.3, §14 | Stagiaires : type d'employé et fiche de stage (migration `20261029120000_interns`), pas d'heures sup, fin automatique et rappel J-7, rubrique Stagiaires, attestation, récapitulatif des gratifications, filtres Type. |
 | 2026-10-29 | §14 | Menu WhatsApp des stagiaires sans les entrées heures sup (6 et 8), réponse explicative s'ils les demandent. |
 | 2026-11-16 | §9 | Webhook WhatsApp : signature Meta vérifiée (`X-Hub-Signature-256`), appels non signés refusés ; URL du webhook chez Meta passée sur `www.staf-track.com` (le bot ne recevait plus rien à cause de la redirection 308). |
+| 2026-12-17 | §15 | Module Paie : espace Paie (dossiers, présences paie, calcul CNPS/IRPP/CAC/CFC/FNE/RAV/TDL, circuit RH → DAF → DG, bulletins PDF, états, archives), rôle `DAF`, champ `employees.clocks_in`, migration `20261217120000_payroll`, `pnpm payroll:init`, `pnpm test`. |
 | 2026-11-10 | §3.3 | Rappels WhatsApp (pause début, fin et retour, départ) : fenêtres d'une heure adaptées au plan Vercel Hobby (`inCronHour`), crons à l'heure pile, envoi à tous les numéros de l'employé ; annonce du 23/10 retirée. |
 
 ## 13. Multi-entreprise
@@ -451,6 +452,68 @@ Un stagiaire est un **employé** de type `INTERN` (`employees.kind`) accompagné
 **Embaucher** : le stagiaire passe en `EMPLOYEE` (heures sup, plus de fin automatique) ; sa fiche de stage reste dans l'historique et l'attestation reste disponible.
 
 > Le rappel RH part sur WhatsApp : sans modèle Meta approuvé, il n'arrive que si le destinataire a écrit au bot dans les 24 h (§3.3). Le compteur du menu et le bloc À traiter affichent de toute façon les stages qui finissent.
+
+---
+
+## 15. Paie
+
+Espace **Paie** dans la même application (groupe de menu « Paie »), à partir du cahier des charges RH et paie SCPB · Afrexia (décembre 2026). Le pointage WhatsApp reste en place : la paie **lit** les pointages pour pré-remplir, elle ne les modifie jamais.
+
+### 15.1 Activation et non-interférence
+
+- **Par entreprise** : `organizations.payroll_enabled` (désactivé par défaut ; GoldenBeans reste désactivé). Activation : `pnpm payroll:init --slug groupe` (une fiche employeur par structure, préfixes `SCPB` / `AFR` / `GB`, rubriques et paramètres légaux « à valider » ; rien n'est écrasé si on relance).
+- **Seul changement sur l'existant** : `employees.clocks_in` (« pointe sur WhatsApp », vrai par défaut). Un salarié créé depuis la paie est `clocks_in = false` : il n'est pas compté dans les statistiques de présence (tableau de bord, présences du jour, historique, pauses, rapports et liste des rapports filtrent `clocksIn: true`). `runMarkAbsent` ne touche déjà que les employés avec un numéro WhatsApp.
+- **Tables** `payroll_*` et `payslips` : toutes avec `organization_id`, dans `TENANT_MODELS`, RLS activée ; contrôlées par `pnpm tenant:check`. Migration additive `20261217120000_payroll` (ajoute aussi la valeur `DAF` au rôle des comptes).
+- **Rôle de compte `DAF`** (« DAF / Comptabilité ») : ne voit que l'espace Paie ; `/` le renvoie vers `/payroll`.
+
+### 15.2 Profils et droits (`src/lib/payroll/rights.ts`)
+
+Un profil paie **par compte et par structure** (`payroll_accesses`), attribué par un administrateur dans **Paie › Accès paie**. Sans profil, aucun salaire n'est visible, y compris pour un ADMIN (cahier §4).
+
+| Action | Gestionnaire | Admin fonctionnel | DAF | DG | Lecture |
+|--------|:-:|:-:|:-:|:-:|:-:|
+| Consulter | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Dossiers, présences, variables, calcul | ✔ | ✔ | | | |
+| Rubriques, taux, sociétés | | ✔ | | | |
+| Contrôle RH | ✔ | ✔ | | | |
+| Vérification DAF, validation des taux | | (taux) | ✔ | | |
+| Validation DG | | | | ✔ | |
+| Clôture | ✔ | ✔ | ✔ | | |
+| Réouverture (motif obligatoire) | | ✔ | | ✔ | |
+
+Consultations journalisées (`VIEW` dans `audit_logs` : dossier, bulletins, états) ; chaque modification aussi (`createAuditLog`).
+
+### 15.3 Circuit d'un mois de paie (`src/lib/payroll/period.ts`)
+
+En préparation → Contrôle RH → Vérification DAF → Validation DG → Validée → Clôturée. Chaque étape peut **renvoyer en préparation avec un motif** ; une paie validée ou clôturée se **rouvre** avec un motif (journalisé dans `payroll_periods.history`). Hors préparation, présences et variables du mois sont verrouillées. À la validation DG, les bulletins provisoires deviennent définitifs (`FINAL`). Après réouverture, un recalcul crée une **version n+1** (`corrects_id`) seulement pour les salariés dont les montants changent ; l'ancienne version passe `SUPERSEDED` et reste archivée.
+
+### 15.4 Calcul (`src/lib/payroll/engine.ts`, fonctions pures, `pnpm test`)
+
+- Ordre : salaire de base, sursalaire, absences non payées (base ÷ jours ouvrés × jours), gains (montant, taux × base, heures × taux horaire × coefficient), avantages en nature ; puis retenues légales : CNPS pension (base plafonnée), TDL (barème sur le salaire de base), CFC (taxable), RAV (barème sur le brut), IRPP (barème annuel : (taxable × 70 % − PV) × 12 − 500 000, ÷ 12), CAC (10 % de l'IRPP) ; autres retenues (avances, prêts) ; charges patronales (PF, PV, AT au taux de l'employeur, CFC, FNE).
+- **Aucun taux dans le code** : `payroll_parameters` (clé, valeur ou barème JSON, date d'effet). Une nouvelle valeur clôt la précédente la veille ; les mois passés gardent l'ancienne. Chaque valeur est « à valider » jusqu'à confirmation (DAF ou admin fonctionnel) ; bandeau sur la synthèse, la paie du mois et les paramètres. Le bulletin garde une copie des paramètres utilisés.
+- **Heures sup** : cumul par semaine, tranches `hs.paliers` (8 h à +20 %, 8 h suivantes à +30 %, au-delà +40 % ; repos et fériés +50 %) ; seules les heures sup **validées** du pointage sont reprises.
+- **Écarts à faire trancher par la DAF** (bulletin modèle de décembre 2025) : brut, imposable et crédit foncier identiques au modèle. Le modèle affiche un « salaire cotisable » de 442 185 que les règles standard ne donnent pas (ici 390 270 : base + bonus soumis CNPS), d'où pension, IRPP et CAC différents ; TDL (2 250 au modèle, 2 000 au barème saisi) et RAV (13 000 contre 12 350) dépendent des barèmes à confirmer.
+
+### 15.5 Écrans (`src/app/(dashboard)/payroll/`)
+
+| Écran | Contenu |
+|-------|---------|
+| Synthèse paie `/payroll` | Effectif par société, masse salariale, charges, coût employeur sur 12 mois, paies par étape, mouvements, absences du jour, alertes (fins de contrat, fins d'essai, dossiers incomplets) |
+| Dossiers salariés | Liste ; nouveau dossier (employé qui pointe déjà, ou nouveau salarié sans pointage) ; import Excel avec vérification préalable (modèle téléchargeable) ; fiche : informations, contrat et avenants, éléments fixes, prêts et avances, pièces jointes (bucket privé `payroll`), bulletins, historique |
+| Présences paie | Grille salariés × jours ; « Pré-remplir le mois » (pointages, autorisations, missions, fériés ; cases saisies à la main jamais écrasées ; jour sans pointage d'un employé WhatsApp → « absence injustifiée, à vérifier ») ; saisie rapide par code ; historique des corrections |
+| Paie du mois | Ouvrir un mois ; calcul ; éléments variables ; détail d'un bulletin ; boutons du circuit selon le profil ; PDF à l'unité ou en série |
+| États | Retenues salariales, charges patronales, coût global ; par société ou consolidé ; mois, trimestre, année ; par salarié, département, établissement, mois, société ; Excel et PDF ; validés seulement par défaut |
+| Archives | Bulletins définitifs (versions comprises), contrats, pièces jointes ; recherche par société, nom, matricule, type, période |
+| Paramètres paie | Taux et barèmes datés, rubriques (sans toucher au code), sociétés (NIU, CNPS, banque, signataire, taux AT, préfixe de matricule) |
+| Accès paie (ADMIN) | Un profil par compte et par société |
+
+**Bulletin PDF** (`src/lib/payroll/payslip-pdf.ts`) : reprend la mise en page du modèle fourni (en-tête société et période, bloc fonction, bloc « Informations », tableau Désignation · Bases · Taux · Gains · Retenues, base annuelle IRPP, net à payer, signatures). Généré à partir du calcul enregistré ; mention PROVISOIRE tant que la DG n'a pas validé ; version et régularisation indiquées en pied de page.
+
+### 15.6 À fournir avant la première vraie paie
+
+1. Pour chaque société : NIU, numéro employeur CNPS, taux AT (classe de risque), banque, signataire (Paie › Paramètres › Sociétés).
+2. Validation des taux et barèmes par la DAF ou un expert-comptable, notamment les points du §15.4.
+3. Accord écrit de la DG sur l'hébergement cloud (le cahier §6 prévoit un serveur local).
 
 ---
 

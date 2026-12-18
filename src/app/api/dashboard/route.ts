@@ -26,6 +26,8 @@ export async function GET(request: NextRequest) {
 
     const employeeWhere = {
       active: true,
+      // Salariés suivis seulement en paie (sans pointage WhatsApp) : hors statistiques de présence.
+      clocksIn: true,
       ...(structureParam && { structure: structureParam as Structure }),
     };
 

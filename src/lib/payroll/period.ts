@@ -1,0 +1,333 @@
+/** Mois de paie : calcul des bulletins et circuit de validation (cahier des charges §5). */
+import type { PayrollPeriod, PayrollPeriodStatus, Prisma, Structure } from "@prisma/client";
+import type { Db, TenantScope } from "@/lib/tenant";
+import { createAuditLog } from "@/lib/audit";
+import { computePayslip, type PayItem, type RubricDef } from "./engine";
+import { loadParams } from "./parameters";
+import { holidayKeys, monthBounds, keyOf } from "./months";
+import { monthDayRows, payrollEmployees, summarize } from "./attendance-sheet";
+import { PayrollNotFoundError, PayrollRuleError } from "./access";
+import { SYSTEM_RUBRICS } from "./defaults";
+import { PERIOD_STATUS_LABELS } from "./labels";
+import type { PayrollAction } from "./rights";
+
+export type HistoryEntry = { status: PayrollPeriodStatus; action: string; by: string; byName: string; at: string; comment?: string | null };
+type Actor = { id: string; name: string };
+
+export async function findOrCreatePeriod({ db, organizationId }: TenantScope, employerId: string, month: string) {
+  const existing = await db.payrollPeriod.findFirst({ where: { employerId, month }, include: { employer: true } });
+  if (existing) return existing;
+  return db.payrollPeriod.create({ data: { organizationId, employerId, month }, include: { employer: true } });
+}
+
+/** Refuse toute saisie (présences, variables) si la paie du mois a quitté l'étape « En préparation ». */
+export async function assertMonthEditable(db: Db, structure: Structure, month: string) {
+  const period = await db.payrollPeriod.findFirst({ where: { month, employer: { structure } }, select: { status: true } });
+  if (period && period.status !== "PREPARATION") {
+    throw new PayrollRuleError(
+      `La paie de ce mois est « ${PERIOD_STATUS_LABELS[period.status]} » : elle doit être renvoyée en préparation (ou rouverte) avant toute modification.`
+    );
+  }
+}
+
+const toRubricDef = (r: {
+  code: string;
+  name: string;
+  kind: RubricDef["kind"];
+  calcMode: RubricDef["calcMode"];
+  base: RubricDef["base"];
+  defaultRate: number | null;
+  defaultAmount: number | null;
+  inGross: boolean;
+  taxable: boolean;
+  cnps: boolean;
+  cashPaid: boolean;
+  sortOrder: number;
+  accountCode: string | null;
+}): RubricDef => ({
+  code: r.code,
+  name: r.name,
+  kind: r.kind,
+  calcMode: r.calcMode,
+  base: r.base,
+  defaultRate: r.defaultRate,
+  defaultAmount: r.defaultAmount,
+  inGross: r.inGross,
+  taxable: r.taxable,
+  cnps: r.cnps,
+  cashPaid: r.cashPaid,
+  sortOrder: r.sortOrder,
+  accountCode: r.accountCode,
+});
+
+/** Contrat en vigueur sur le mois : le plus récent commencé avant la fin du mois et non terminé avant son début. */
+export async function currentContract(db: Db, employeeId: string, start: Date, end: Date) {
+  return db.payrollContract.findFirst({
+    where: { employeeId, startDate: { lte: end }, OR: [{ endDate: null }, { endDate: { gte: start } }] },
+    orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+  });
+}
+
+/**
+ * Calcule (ou recalcule) les bulletins provisoires du mois. Les heures sup et les échéances de prêt
+ * sont reportées en éléments variables ; les bulletins définitifs déjà émis ne sont jamais modifiés :
+ * un recalcul après réouverture crée une nouvelle version qui les régularise.
+ */
+/** Mêmes lignes et mêmes montants (seuls les montants comptent, pas l'ordre des clés JSON ni les champs d'affichage). */
+function sameAmounts(stored: unknown, lines: unknown): boolean {
+  const key = (v: unknown) =>
+    JSON.stringify(
+      (Array.isArray(v) ? v : []).map((l: Record<string, unknown>) => [l.code, l.section, l.base ?? null, l.gain ?? 0, l.deduction ?? 0, l.employer ?? 0])
+    );
+  return key(stored) === key(JSON.parse(JSON.stringify(lines)));
+}
+
+export async function computePeriod(scope: TenantScope, periodId: string) {
+  const { db, organizationId } = scope;
+  const period = await db.payrollPeriod.findFirst({ where: { id: periodId }, include: { employer: true } });
+  if (!period) throw new PayrollNotFoundError("Période introuvable.");
+  if (period.status !== "PREPARATION") throw new PayrollRuleError("Seule une paie « En préparation » peut être calculée.");
+
+  const { month, employer } = period;
+  const { start, end, endKey } = monthBounds(month);
+  const loaded = await loadParams(db, endKey);
+  const rubrics = await db.payrollRubric.findMany({ where: { active: true } });
+  const byCode = new Map(rubrics.map((r) => [r.code, r]));
+  const sys = (code: string) => {
+    const r = byCode.get(code);
+    if (!r) throw new PayrollRuleError(`Rubrique système manquante ou désactivée : ${code}.`);
+    return r;
+  };
+  const system = {
+    base: toRubricDef(sys(SYSTEM_RUBRICS.base)),
+    sursalaire: toRubricDef(sys(SYSTEM_RUBRICS.sursalaire)),
+    absence: toRubricDef(sys(SYSTEM_RUBRICS.absence)),
+  };
+  const loanRubric = sys(SYSTEM_RUBRICS.loan);
+
+  const employees = await payrollEmployees(db, employer.structure, month);
+  const holidays = await holidayKeys(db, month);
+  const dayRows = await monthDayRows(db, employees.map((e) => e.id), month);
+  const warnings: string[] = [];
+  const computedIds: string[] = [];
+
+  for (const e of employees) {
+    const name = `${e.lastName} ${e.firstName}`;
+    const contract = await currentContract(db, e.id, start, end);
+    if (!contract) {
+      warnings.push(`${name} : aucun contrat en vigueur ce mois, pas de bulletin.`);
+      continue;
+    }
+    const profile = await db.payrollProfile.findFirst({ where: { employeeId: e.id } });
+    if (!profile) continue;
+
+    const summary = summarize(
+      month,
+      holidays,
+      dayRows.filter((d) => d.employeeId === e.id),
+      { hireDate: profile.hireDate, exitDate: profile.exitDate },
+      loaded.unpaidCodes,
+      loaded.hsThresholds
+    );
+    if (summary.missingDays > 0) warnings.push(`${name} : ${summary.missingDays} jour(s) ouvré(s) sans présence saisie, comptés présents.`);
+
+    // Heures sup → éléments variables (recréés à chaque calcul).
+    await db.payrollVariable.deleteMany({ where: { periodId, employeeId: e.id, source: "ATTENDANCE" } });
+    for (const [code, hours] of Object.entries(summary.overtimeHours)) {
+      const r = byCode.get(code);
+      if (!r || hours <= 0) continue;
+      await db.payrollVariable.create({
+        data: { organizationId, periodId, employeeId: e.id, rubricId: r.id, quantity: hours, source: "ATTENDANCE", note: "Heures sup validées (présences paie)" },
+      });
+    }
+
+    // Prêts et avances → échéance du mois, dans la limite du reste dû.
+    const loans = await db.payrollLoan.findMany({ where: { employeeId: e.id, active: true, startMonth: { lte: month } } });
+    for (const loan of loans) {
+      const paid = await db.payrollVariable.aggregate({
+        where: { loanId: loan.id, source: "LOAN", periodId: { not: periodId } },
+        _sum: { amount: true },
+      });
+      const remaining = loan.principal - (paid._sum.amount ?? 0);
+      await db.payrollVariable.deleteMany({ where: { periodId, loanId: loan.id, source: "LOAN" } });
+      const installment = Math.min(loan.monthlyInstallment, remaining);
+      if (installment > 0) {
+        await db.payrollVariable.create({
+          data: {
+            organizationId,
+            periodId,
+            employeeId: e.id,
+            rubricId: loanRubric.id,
+            amount: installment,
+            source: "LOAN",
+            loanId: loan.id,
+            note: `${loan.label} (reste ${remaining - installment} FCFA après cette échéance)`,
+          },
+        });
+      }
+    }
+
+    const [fixed, variables] = await Promise.all([
+      db.payrollEmployeeItem.findMany({
+        where: { employeeId: e.id, validFrom: { lte: end }, OR: [{ validTo: null }, { validTo: { gte: start } }], rubric: { active: true } },
+        include: { rubric: true },
+      }),
+      db.payrollVariable.findMany({ where: { periodId, employeeId: e.id, rubric: { active: true } }, include: { rubric: true } }),
+    ]);
+    const items: PayItem[] = [
+      ...fixed.map((i) => ({ rubric: toRubricDef(i.rubric), amount: i.amount, rate: i.rate, quantity: i.quantity, label: i.note })),
+      ...variables.map((v) => ({
+        rubric: toRubricDef(v.rubric),
+        amount: v.amount,
+        rate: v.rate,
+        quantity: v.quantity,
+        label: v.source === "LOAN" ? v.note?.split(" (reste")[0] : null,
+      })),
+    ];
+
+    const result = computePayslip(
+      {
+        baseSalary: contract.baseSalary,
+        sursalaire: contract.sursalaire,
+        weeklyHours: contract.weeklyHours,
+        atRate: employer.atRate,
+        items,
+        workingDays: summary.workingDays,
+        unpaidDays: summary.unpaidDays,
+        system,
+      },
+      loaded.params
+    );
+
+    const snapshot = {
+      employee: {
+        firstName: e.firstName,
+        lastName: e.lastName,
+        matricule: e.matricule,
+        payrollMatricule: profile.payrollMatricule,
+        jobTitle: contract.jobTitle ?? profile.jobTitle,
+        department: profile.department,
+        establishment: profile.establishment,
+        category: contract.category ?? profile.category,
+        grade: contract.grade ?? profile.grade,
+        hireDate: profile.hireDate ? keyOf(profile.hireDate) : null,
+        cnpsNumber: profile.cnpsNumber,
+        bankName: profile.bankName,
+        bankAccount: profile.bankAccount,
+        paymentMethod: profile.paymentMethod,
+      },
+      contract: { type: contract.type, baseSalary: contract.baseSalary, sursalaire: contract.sursalaire, weeklyHours: contract.weeklyHours },
+      employer: {
+        structure: employer.structure,
+        legalName: employer.legalName,
+        address: employer.address,
+        city: employer.city,
+        phone: employer.phone,
+        taxNumber: employer.taxNumber,
+        cnpsNumber: employer.cnpsNumber,
+        signatoryName: employer.signatoryName,
+        signatoryTitle: employer.signatoryTitle,
+      },
+      attendance: summary,
+      unvalidatedParameters: loaded.unvalidated,
+    };
+    const data = {
+      snapshot: snapshot as unknown as Prisma.InputJsonValue,
+      lines: result.lines as unknown as Prisma.InputJsonValue,
+      gross: result.totals.gross,
+      taxable: result.totals.taxable,
+      cnpsBase: result.totals.cnpsBase,
+      employeeDeductions: result.totals.employeeDeductions,
+      employerCharges: result.totals.employerCharges,
+      net: result.totals.net,
+      employerCost: result.totals.employerCost,
+      parameters: { values: loaded.snapshot, totals: result.totals } as unknown as Prisma.InputJsonValue,
+      computedAt: new Date(),
+    };
+
+    const draft = await db.payslip.findFirst({ where: { periodId, employeeId: e.id, status: "DRAFT" } });
+    const lastFinal = await db.payslip.findFirst({ where: { periodId, employeeId: e.id, status: "FINAL" }, orderBy: { version: "desc" } });
+    // Après réouverture : pas de régularisation si les montants n'ont pas changé.
+    if (lastFinal && sameAmounts(lastFinal.lines, result.lines)) {
+      if (draft) await db.payslip.delete({ where: { id: draft.id } });
+      computedIds.push(lastFinal.id);
+      continue;
+    }
+    if (draft) {
+      await db.payslip.update({ where: { id: draft.id }, data });
+      computedIds.push(draft.id);
+    } else {
+      const created = await db.payslip.create({
+        data: {
+          ...data,
+          organizationId,
+          periodId,
+          employeeId: e.id,
+          version: lastFinal ? lastFinal.version + 1 : 1,
+          correctsId: lastFinal?.id ?? null,
+        },
+      });
+      computedIds.push(created.id);
+    }
+  }
+
+  // Bulletins provisoires d'employés qui ne sont plus dans la paie du mois.
+  await db.payslip.deleteMany({ where: { periodId, status: "DRAFT", id: { notIn: computedIds } } });
+  await db.payrollPeriod.update({ where: { id: periodId }, data: { computedAt: new Date() } });
+  return { count: computedIds.length, warnings, unvalidated: loaded.unvalidated };
+}
+
+type Transition = { from: PayrollPeriodStatus[]; to: PayrollPeriodStatus; right: PayrollAction; label: string; needsComment?: boolean };
+
+export const TRANSITIONS: Record<string, Transition> = {
+  submit: { from: ["PREPARATION"], to: "CONTROLE_RH", right: "edit", label: "Calculer et envoyer au contrôle RH" },
+  controlRh: { from: ["CONTROLE_RH"], to: "VERIFICATION_DAF", right: "controlRh", label: "Contrôle RH effectué" },
+  verifyDaf: { from: ["VERIFICATION_DAF"], to: "VALIDATION_DG", right: "verifyDaf", label: "Vérification DAF effectuée" },
+  validateDg: { from: ["VALIDATION_DG"], to: "VALIDEE", right: "validateDg", label: "Valider la paie" },
+  close: { from: ["VALIDEE"], to: "CLOTUREE", right: "close", label: "Clôturer et archiver" },
+  rejectRh: { from: ["CONTROLE_RH"], to: "PREPARATION", right: "controlRh", label: "Renvoyer en préparation", needsComment: true },
+  rejectDaf: { from: ["VERIFICATION_DAF"], to: "PREPARATION", right: "verifyDaf", label: "Renvoyer en préparation", needsComment: true },
+  rejectDg: { from: ["VALIDATION_DG"], to: "PREPARATION", right: "validateDg", label: "Renvoyer en préparation", needsComment: true },
+  reopen: { from: ["VALIDEE", "CLOTUREE"], to: "PREPARATION", right: "reopen", label: "Rouvrir la période", needsComment: true },
+};
+
+export type TransitionKey = keyof typeof TRANSITIONS;
+
+/** Fait avancer (ou revenir) la paie d'une étape, avec trace dans l'historique et le journal. */
+export async function applyTransition(scope: TenantScope, period: PayrollPeriod, key: TransitionKey, actor: Actor, comment?: string | null) {
+  const t = TRANSITIONS[key];
+  if (!t.from.includes(period.status)) throw new PayrollRuleError(`Action impossible : la paie est « ${PERIOD_STATUS_LABELS[period.status]} ».`);
+  if (t.needsComment && !comment?.trim()) throw new PayrollRuleError("Indiquez le motif.");
+
+  const { db } = scope;
+  if (key === "submit") {
+    const res = await computePeriod(scope, period.id);
+    if (res.count === 0) throw new PayrollRuleError("Aucun bulletin à contrôler : ajoutez des salariés avec un contrat en vigueur.");
+  }
+  if (key === "validateDg") {
+    const drafts = await db.payslip.findMany({ where: { periodId: period.id, status: "DRAFT" }, select: { id: true, correctsId: true } });
+    if (drafts.length === 0) throw new PayrollRuleError("Aucun bulletin provisoire à valider.");
+    const now = new Date();
+    const superseded = drafts.map((d) => d.correctsId).filter((id): id is string => !!id);
+    if (superseded.length) await db.payslip.updateMany({ where: { id: { in: superseded } }, data: { status: "SUPERSEDED" } });
+    await db.payslip.updateMany({ where: { id: { in: drafts.map((d) => d.id) } }, data: { status: "FINAL", finalizedAt: now } });
+  }
+
+  const history = [
+    ...((period.history as HistoryEntry[] | null) ?? []),
+    { status: t.to, action: key, by: actor.id, byName: actor.name, at: new Date().toISOString(), comment: comment?.trim() || null },
+  ];
+  const updated = await db.payrollPeriod.update({
+    where: { id: period.id },
+    data: { status: t.to, history: history as unknown as Prisma.InputJsonValue },
+  });
+  await createAuditLog(scope, {
+    actorId: actor.id,
+    action: `PAYROLL_${key.toUpperCase()}`,
+    entity: "PayrollPeriod",
+    entityId: period.id,
+    before: { status: period.status },
+    after: { status: t.to, comment: comment ?? null },
+  });
+  return updated;
+}

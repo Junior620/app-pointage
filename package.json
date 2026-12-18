@@ -13,7 +13,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "org:create": "tsx scripts/create-organization.ts",
-    "tenant:check": "tsx scripts/check-tenant-isolation.ts"
+    "tenant:check": "tsx scripts/check-tenant-isolation.ts",
+    "test": "vitest run",
+    "payroll:init": "tsx scripts/payroll-init.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -50,6 +52,7 @@
     "prisma": "^6",
     "tailwindcss": "^4",
     "tsx": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

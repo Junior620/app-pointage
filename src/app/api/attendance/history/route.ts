@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     const baseDayStr = dateStrFromQuery || toDateInputValueUTC(today);
     const baseDay = parseDateOnlyUTC(baseDayStr);
 
-    const employeeWhere: Record<string, unknown> = { active: true };
+    const employeeWhere: Record<string, unknown> = { active: true, clocksIn: true };
     if (service) employeeWhere.service = service;
 
     const employees = await db.employee.findMany({

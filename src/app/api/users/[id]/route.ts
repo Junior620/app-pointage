@@ -8,7 +8,7 @@ const patchSchema = z.object({
   whatsappPhone: z.union([z.string(), z.null()]).optional(),
   active: z.boolean().optional(),
   name: z.string().min(1).optional(),
-  role: z.enum(["HR", "ADMIN", "DG"]).optional(),
+  role: z.enum(["HR", "ADMIN", "DG", "DAF"]).optional(),
 });
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -62,7 +62,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       whatsappPhone?: string | null;
       active?: boolean;
       name?: string;
-      role?: "HR" | "ADMIN" | "DG";
+      role?: "HR" | "ADMIN" | "DG" | "DAF";
     } = {};
 
     if (parsed.data.name !== undefined) data.name = parsed.data.name.trim();

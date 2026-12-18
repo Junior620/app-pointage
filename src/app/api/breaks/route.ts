@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     const dateStr = searchParams.get("date")?.trim();
     const date = dateStr ? parseDateInputForDbDate(dateStr) : parseDateInputForDbDate(new Date().toISOString().slice(0, 10));
 
-    const employeeWhere: Record<string, unknown> = { active: true };
+    const employeeWhere: Record<string, unknown> = { active: true, clocksIn: true };
     if (service) employeeWhere.service = service;
 
     const employees = await db.employee.findMany({

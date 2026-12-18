@@ -121,6 +121,19 @@ const TENANT_MODELS = new Set<string>([
   "AuditLog",
   "PublicSubmissionLog",
   "Internship",
+  "PayrollEmployer",
+  "PayrollAccess",
+  "PayrollProfile",
+  "PayrollContract",
+  "PayrollRubric",
+  "PayrollEmployeeItem",
+  "PayrollParameter",
+  "PayrollPeriod",
+  "PayrollAttendanceDay",
+  "PayrollVariable",
+  "PayrollLoan",
+  "Payslip",
+  "PayrollDocument",
 ]);
 
 export class TenantViolationError extends Error {

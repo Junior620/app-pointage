@@ -6,18 +6,18 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
-import { NAV_GROUPS, isNavLinkActive } from "@/lib/navigation";
+import { NAV_GROUPS, isLinkVisible, isNavLinkActive, type NavContext } from "@/lib/navigation";
 import { useNavCounts } from "@/lib/use-nav-counts";
 import BrandMark from "@/components/brand/BrandMark";
 import CoBrand from "@/components/brand/CoBrand";
 
 interface SidebarProps {
-  userRole: string;
+  nav: NavContext;
   mobileOpen: boolean;
   onMobileClose: () => void;
 }
 
-function SidebarContent({ userRole, onNavigate }: { userRole: string; onNavigate?: () => void }) {
+function SidebarContent({ nav, onNavigate }: { nav: NavContext; onNavigate?: () => void }) {
   const pathname = usePathname();
   const counts = useNavCounts();
 
@@ -33,7 +33,7 @@ function SidebarContent({ userRole, onNavigate }: { userRole: string; onNavigate
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Navigation principale">
         {NAV_GROUPS.map((group) => {
-          const links = group.links.filter((l) => !l.adminOnly || userRole === "ADMIN");
+          const links = group.links.filter((l) => isLinkVisible(l, nav));
           if (links.length === 0) return null;
           return (
             <div key={group.label}>
@@ -97,7 +97,7 @@ function SidebarContent({ userRole, onNavigate }: { userRole: string; onNavigate
   );
 }
 
-export default function Sidebar({ userRole, mobileOpen, onMobileClose }: SidebarProps) {
+export default function Sidebar({ nav, mobileOpen, onMobileClose }: SidebarProps) {
   const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -140,12 +140,12 @@ export default function Sidebar({ userRole, mobileOpen, onMobileClose }: Sidebar
         >
           <X className="h-5 w-5" />
         </button>
-        <SidebarContent userRole={userRole} onNavigate={onMobileClose} />
+        <SidebarContent nav={nav} onNavigate={onMobileClose} />
       </aside>
 
       {/* Bureau : colonne fixe */}
       <aside className="hidden border-r border-white/5 bg-ink-900 lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col">
-        <SidebarContent userRole={userRole} />
+        <SidebarContent nav={nav} />
       </aside>
     </>
   );

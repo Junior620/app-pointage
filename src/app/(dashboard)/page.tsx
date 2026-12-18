@@ -10,6 +10,8 @@ export const metadata: Metadata = {
 export default async function DashboardPage() {
   const session = await getSession();
   if (!session) redirect("/login");
+  // DAF / Comptabilité : n'accède qu'à l'espace Paie.
+  if (session.role === "DAF") redirect("/payroll");
 
   return <DashboardClient userName={session.name} />;
 }

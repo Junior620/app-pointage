@@ -11,6 +11,10 @@ enum Role {
   ADMIN
   HR
   DG
+  /**
+   * DAF / Comptabilité : n'accède qu'à l'espace Paie (selon ses accès paie).
+   */
+  DAF
 }
 
 enum CheckInStatus {
@@ -42,7 +46,9 @@ enum Structure {
   GOLDENBEANS
 }
 
-/** Type de demande (formulaire officiel RH). */
+/**
+ * Type de demande (formulaire officiel RH).
+ */
 enum LeaveAbsenceCategory {
   AUTORISATION_COURTE
   CONGES_ANNUELS
@@ -65,13 +71,17 @@ enum MissionSubmissionSource {
   EMPLOYEE_WHATSAPP_FORM
 }
 
-/** Type de soumission publique (formulaire WhatsApp, sans session RH). */
+/**
+ * Type de soumission publique (formulaire WhatsApp, sans session RH).
+ */
 enum PublicSubmissionType {
   LEAVE_REQUEST
   MISSION_REQUEST
 }
 
-/** Motif de sortie de l’entreprise (RH). */
+/**
+ * Motif de sortie de l’entreprise (RH).
+ */
 enum DepartureReason {
   RESIGNATION // Démission
   END_OF_CONTRACT // Fin de contrat
@@ -80,7 +90,9 @@ enum DepartureReason {
   INTERNSHIP_END // Fin de stage
 }
 
-/** Employé salarié ou stagiaire (pas d'heures sup, fin de stage automatique). */
+/**
+ * Employé salarié ou stagiaire (pas d'heures sup, fin de stage automatique).
+ */
 enum EmployeeKind {
   EMPLOYEE
   INTERN
@@ -97,94 +109,135 @@ enum OvertimeStatus {
  * ne montre que les données de l'entreprise de l'adresse ouverte (sous-domaine, cf. src/lib/tenant.ts).
  */
 model Organization {
-  id         String      @id @default(cuid())
-  /** Sous-domaine : « goldenbeans » → goldenbeans.<ROOT_DOMAIN>. L'entreprise par défaut répond aussi sur le domaine racine. */
-  slug       String      @unique
-  name       String
-  /** Structures (marques) de l'entreprise, dans l'ordre d'affichage des logos. */
-  structures Structure[]
-  active     Boolean     @default(true)
-  createdAt  DateTime    @default(now()) @map("created_at")
-  updatedAt  DateTime    @updatedAt @map("updated_at")
-  users User[]
-  employees Employee[]
+  id                     String                  @id @default(cuid())
+  /**
+   * Sous-domaine : « goldenbeans » → goldenbeans.<ROOT_DOMAIN>. L'entreprise par défaut répond aussi sur le domaine racine.
+   */
+  slug                   String                  @unique
+  name                   String
+  /**
+   * Structures (marques) de l'entreprise, dans l'ordre d'affichage des logos.
+   */
+  structures             Structure[]
+  active                 Boolean                 @default(true)
+  /**
+   * Espace Paie activé pour cette entreprise.
+   */
+  payrollEnabled         Boolean                 @default(false) @map("payroll_enabled")
+  createdAt              DateTime                @default(now()) @map("created_at")
+  updatedAt              DateTime                @updatedAt @map("updated_at")
+  users                  User[]
+  employees              Employee[]
   employeeWhatsappPhones EmployeeWhatsappPhone[]
-  sites Site[]
-  schedules Schedule[]
-  attendanceRecords AttendanceRecord[]
-  leaveRequests LeaveRequest[]
-  missionOrderSequences MissionOrderSequence[]
-  missions Mission[]
-  fraudAttempts FraudAttempt[]
-  holidays Holiday[]
-  hrRemarks HrRemark[]
-  auditLogs AuditLog[]
-  publicSubmissionLogs PublicSubmissionLog[]
-  internships Internship[]
+  sites                  Site[]
+  schedules              Schedule[]
+  attendanceRecords      AttendanceRecord[]
+  leaveRequests          LeaveRequest[]
+  missionOrderSequences  MissionOrderSequence[]
+  missions               Mission[]
+  fraudAttempts          FraudAttempt[]
+  holidays               Holiday[]
+  hrRemarks              HrRemark[]
+  auditLogs              AuditLog[]
+  publicSubmissionLogs   PublicSubmissionLog[]
+  internships            Internship[]
+  payrollEmployers       PayrollEmployer[]
+  payrollAccesses        PayrollAccess[]
+  payrollProfiles        PayrollProfile[]
+  payrollContracts       PayrollContract[]
+  payrollRubrics         PayrollRubric[]
+  payrollEmployeeItems   PayrollEmployeeItem[]
+  payrollParameters      PayrollParameter[]
+  payrollPeriods         PayrollPeriod[]
+  payrollAttendanceDays  PayrollAttendanceDay[]
+  payrollVariables       PayrollVariable[]
+  payrollLoans           PayrollLoan[]
+  payslips               Payslip[]
+  payrollDocuments       PayrollDocument[]
 
   @@map("organizations")
 }
 
 model User {
-  id              String     @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  supabaseAuthId  String     @unique @map("supabase_auth_id")
-  email           String     @unique
+  id              String          @id @default(cuid())
+  organizationId  String          @map("organization_id")
+  organization    Organization    @relation(fields: [organizationId], references: [id])
+  supabaseAuthId  String          @unique @map("supabase_auth_id")
+  email           String          @unique
   name            String
-  role            Role       @default(HR)
-  active          Boolean    @default(true)
-  /** WhatsApp pour alertes RH (demandes employé, etc.) */
-  whatsappPhone   String?    @unique @map("whatsapp_phone")
-  createdAt       DateTime   @default(now()) @map("created_at")
-  updatedAt       DateTime   @updatedAt @map("updated_at")
+  role            Role            @default(HR)
+  active          Boolean         @default(true)
+  /**
+   * WhatsApp pour alertes RH (demandes employé, etc.)
+   */
+  whatsappPhone   String?         @unique @map("whatsapp_phone")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
   auditLogs       AuditLog[]
   hrRemarks       HrRemark[]
+  payrollAccesses PayrollAccess[]
 
   @@index([organizationId])
   @@map("users")
 }
 
 model Employee {
-  id               String             @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  matricule        String
-  firstName        String             @map("first_name")
-  lastName         String             @map("last_name")
-  service          String
-  structure        Structure          @default(SCPB)
-  kind             EmployeeKind       @default(EMPLOYEE)
-  active           Boolean            @default(true)
-  whatsappPhone    String?            @unique @map("whatsapp_phone")
-  whatsappLinkedAt DateTime?          @map("whatsapp_linked_at")
-  onboardingCode   String?            @unique @map("onboarding_code")
-  onboardingExpiry DateTime?          @map("onboarding_expiry")
-  siteId           String?            @map("site_id")
-  site             Site?              @relation(fields: [siteId], references: [id])
-  /** 2e zone de travail (optionnel) : pointage accepté dans la zone 1 ou la zone 2 */
-  checkoutSiteId   String?            @map("checkout_site_id")
-  checkoutSite     Site?              @relation("EmployeeCheckoutSite", fields: [checkoutSiteId], references: [id])
-  departureDate    DateTime?          @map("departure_date") @db.Date
-  departureReason  DepartureReason?   @map("departure_reason")
-  departureNote    String?            @map("departure_note")
-  createdAt        DateTime           @default(now()) @map("created_at")
-  updatedAt        DateTime           @updatedAt @map("updated_at")
-  attendances      AttendanceRecord[]
-  leaveRequests    LeaveRequest[]
-  missions         Mission[]
-  fraudAttempts    FraudAttempt[]
-  hrRemarks        HrRemark[]
-  publicSubmissions PublicSubmissionLog[]
-  whatsappPhones     EmployeeWhatsappPhone[]
-  internship         Internship?
-  supervisedInternships Internship[] @relation("InternshipSupervisor")
+  id                     String                  @id @default(cuid())
+  organizationId         String                  @map("organization_id")
+  organization           Organization            @relation(fields: [organizationId], references: [id])
+  matricule              String
+  firstName              String                  @map("first_name")
+  lastName               String                  @map("last_name")
+  service                String
+  structure              Structure               @default(SCPB)
+  kind                   EmployeeKind            @default(EMPLOYEE)
+  active                 Boolean                 @default(true)
+  /**
+   * Pointe sur WhatsApp (faux : salarié suivi seulement en paie, hors statistiques de pointage).
+   */
+  clocksIn               Boolean                 @default(true) @map("clocks_in")
+  whatsappPhone          String?                 @unique @map("whatsapp_phone")
+  whatsappLinkedAt       DateTime?               @map("whatsapp_linked_at")
+  onboardingCode         String?                 @unique @map("onboarding_code")
+  onboardingExpiry       DateTime?               @map("onboarding_expiry")
+  siteId                 String?                 @map("site_id")
+  site                   Site?                   @relation(fields: [siteId], references: [id])
+  /**
+   * 2e zone de travail (optionnel) : pointage accepté dans la zone 1 ou la zone 2
+   */
+  checkoutSiteId         String?                 @map("checkout_site_id")
+  checkoutSite           Site?                   @relation("EmployeeCheckoutSite", fields: [checkoutSiteId], references: [id])
+  departureDate          DateTime?               @map("departure_date") @db.Date
+  departureReason        DepartureReason?        @map("departure_reason")
+  departureNote          String?                 @map("departure_note")
+  createdAt              DateTime                @default(now()) @map("created_at")
+  updatedAt              DateTime                @updatedAt @map("updated_at")
+  attendances            AttendanceRecord[]
+  leaveRequests          LeaveRequest[]
+  missions               Mission[]
+  fraudAttempts          FraudAttempt[]
+  hrRemarks              HrRemark[]
+  publicSubmissions      PublicSubmissionLog[]
+  whatsappPhones         EmployeeWhatsappPhone[]
+  internship             Internship?
+  supervisedInternships  Internship[]            @relation("InternshipSupervisor")
+  payrollProfile         PayrollProfile?
+  managedPayrollProfiles PayrollProfile[]        @relation("PayrollManager")
+  payrollContracts       PayrollContract[]
+  payrollItems           PayrollEmployeeItem[]
+  payrollAttendanceDays  PayrollAttendanceDay[]
+  payrollVariables       PayrollVariable[]
+  payrollLoans           PayrollLoan[]
+  payslips               Payslip[]
+  payrollDocuments       PayrollDocument[]
 
   @@unique([organizationId, matricule])
   @@map("employees")
 }
 
-/** Stage d'un employé de type INTERN : dates, école, encadrant, gratification. */
+/**
+ * Stage d'un employé de type INTERN : dates, école, encadrant, gratification.
+ */
 model Internship {
   id                String       @id @default(cuid())
   organizationId    String       @map("organization_id")
@@ -198,9 +251,13 @@ model Internship {
   level             String?
   supervisorId      String?      @map("supervisor_id")
   supervisor        Employee?    @relation("InternshipSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
-  /** Gratification mensuelle (FCFA). */
+  /**
+   * Gratification mensuelle (FCFA).
+   */
   monthlyAllowance  Int?         @map("monthly_allowance")
-  /** Rappel « fin de stage dans 7 jours » envoyé aux RH (remis à zéro si la date de fin change). */
+  /**
+   * Rappel « fin de stage dans 7 jours » envoyé aux RH (remis à zéro si la date de fin change).
+   */
   endReminderSentAt DateTime?    @map("end_reminder_sent_at")
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
@@ -211,14 +268,14 @@ model Internship {
 }
 
 model EmployeeWhatsappPhone {
-  id         String   @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId String   @map("employee_id")
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  phone      String   @unique @map("phone")
-  sortOrder  Int      @default(0) @map("sort_order")
-  createdAt  DateTime @default(now()) @map("created_at")
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  employeeId     String       @map("employee_id")
+  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  phone          String       @unique @map("phone")
+  sortOrder      Int          @default(0) @map("sort_order")
+  createdAt      DateTime     @default(now()) @map("created_at")
 
   @@unique([employeeId, phone])
   @@index([employeeId])
@@ -227,18 +284,18 @@ model EmployeeWhatsappPhone {
 }
 
 model Site {
-  id        String     @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  name      String
-  centerLat Float      @map("center_lat")
-  centerLng Float      @map("center_lng")
-  radiusM   Int        @map("radius_m")
-  active    Boolean    @default(true)
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
+  id                String       @id @default(cuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id])
+  name              String
+  centerLat         Float        @map("center_lat")
+  centerLng         Float        @map("center_lng")
+  radiusM           Int          @map("radius_m")
+  active            Boolean      @default(true)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
   employees         Employee[]
-  checkoutEmployees Employee[] @relation("EmployeeCheckoutSite")
+  checkoutEmployees Employee[]   @relation("EmployeeCheckoutSite")
   schedules         Schedule[]
 
   @@index([organizationId])
@@ -246,58 +303,64 @@ model Site {
 }
 
 model Schedule {
-  id           String   @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  siteId       String   @map("site_id")
-  site         Site     @relation(fields: [siteId], references: [id])
-  startTime    String   @map("start_time")
-  endTime      String   @map("end_time")
-  closureTime  String   @map("closure_time")
-  lateGraceMin Int      @default(0) @map("late_grace_min")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  siteId         String       @map("site_id")
+  site           Site         @relation(fields: [siteId], references: [id])
+  startTime      String       @map("start_time")
+  endTime        String       @map("end_time")
+  closureTime    String       @map("closure_time")
+  lateGraceMin   Int          @default(0) @map("late_grace_min")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
 
   @@index([organizationId])
   @@map("schedules")
 }
 
 model AttendanceRecord {
-  id              String          @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId      String          @map("employee_id")
-  employee        Employee        @relation(fields: [employeeId], references: [id])
-  date            DateTime        @db.Date
-  checkInTime     DateTime?       @map("check_in_time")
-  checkInStatus   CheckInStatus?  @map("check_in_status")
-  checkInComment  String?         @map("check_in_comment")
-  checkInLat      Float?          @map("check_in_lat")
-  checkInLng      Float?          @map("check_in_lng")
-  checkOutTime    DateTime?       @map("check_out_time")
-  checkOutStatus  CheckOutStatus? @map("check_out_status")
-  checkOutComment String?         @map("check_out_comment")
-  checkOutLat     Float?          @map("check_out_lat")
-  checkOutLng     Float?          @map("check_out_lng")
-  breakStartTime  DateTime?       @map("break_start_time")
-  breakEndTime    DateTime?       @map("break_end_time")
-  breakDeductedMinutes Int?       @default(0) @map("break_deducted_minutes")
-  breakMinutes    Int?            @default(0) @map("break_minutes")
-  /** Motif si pause mesurée > durée attendue (60 min) */
-  breakComment    String?         @map("break_comment")
-  totalMinutes       Int?            @map("total_minutes")
-  overtimeMinutes    Int?            @default(0) @map("overtime_minutes")
-  overtimeStatus     OvertimeStatus? @map("overtime_status")
-  overtimeReason     String?         @map("overtime_reason")
-  overtimeValidatedBy String?        @map("overtime_validated_by")
-  overtimeValidatedAt DateTime?      @map("overtime_validated_at")
-  finalStatus        FinalStatus     @default(PRESENT) @map("final_status")
-  /** Motif type de correction RH */
-  correctionReason   String?         @map("correction_reason")
-  /** Justificatif (URL Storage) */
-  correctionDocument String?         @map("correction_document")
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @updatedAt @map("updated_at")
+  id                   String          @id @default(cuid())
+  organizationId       String          @map("organization_id")
+  organization         Organization    @relation(fields: [organizationId], references: [id])
+  employeeId           String          @map("employee_id")
+  employee             Employee        @relation(fields: [employeeId], references: [id])
+  date                 DateTime        @db.Date
+  checkInTime          DateTime?       @map("check_in_time")
+  checkInStatus        CheckInStatus?  @map("check_in_status")
+  checkInComment       String?         @map("check_in_comment")
+  checkInLat           Float?          @map("check_in_lat")
+  checkInLng           Float?          @map("check_in_lng")
+  checkOutTime         DateTime?       @map("check_out_time")
+  checkOutStatus       CheckOutStatus? @map("check_out_status")
+  checkOutComment      String?         @map("check_out_comment")
+  checkOutLat          Float?          @map("check_out_lat")
+  checkOutLng          Float?          @map("check_out_lng")
+  breakStartTime       DateTime?       @map("break_start_time")
+  breakEndTime         DateTime?       @map("break_end_time")
+  breakDeductedMinutes Int?            @default(0) @map("break_deducted_minutes")
+  breakMinutes         Int?            @default(0) @map("break_minutes")
+  /**
+   * Motif si pause mesurée > durée attendue (60 min)
+   */
+  breakComment         String?         @map("break_comment")
+  totalMinutes         Int?            @map("total_minutes")
+  overtimeMinutes      Int?            @default(0) @map("overtime_minutes")
+  overtimeStatus       OvertimeStatus? @map("overtime_status")
+  overtimeReason       String?         @map("overtime_reason")
+  overtimeValidatedBy  String?         @map("overtime_validated_by")
+  overtimeValidatedAt  DateTime?       @map("overtime_validated_at")
+  finalStatus          FinalStatus     @default(PRESENT) @map("final_status")
+  /**
+   * Motif type de correction RH
+   */
+  correctionReason     String?         @map("correction_reason")
+  /**
+   * Justificatif (URL Storage)
+   */
+  correctionDocument   String?         @map("correction_document")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
 
   @@unique([employeeId, date])
   @@index([organizationId])
@@ -305,13 +368,13 @@ model AttendanceRecord {
 }
 
 model LeaveRequest {
-  id               String               @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId       String               @map("employee_id")
-  employee         Employee             @relation(fields: [employeeId], references: [id])
-  startDate        DateTime             @map("start_date") @db.Date
-  endDate          DateTime             @map("end_date") @db.Date
+  id               String                @id @default(cuid())
+  organizationId   String                @map("organization_id")
+  organization     Organization          @relation(fields: [organizationId], references: [id])
+  employeeId       String                @map("employee_id")
+  employee         Employee              @relation(fields: [employeeId], references: [id])
+  startDate        DateTime              @map("start_date") @db.Date
+  endDate          DateTime              @map("end_date") @db.Date
   reason           String
   absenceCategory  LeaveAbsenceCategory? @map("absence_category")
   notifyOrReplace  String?               @map("notify_or_replace")
@@ -328,128 +391,655 @@ model LeaveRequest {
   @@map("leave_requests")
 }
 
-/** Compteur annuel pour les numéros d'ordre de mission (N/MM/AAAA). */
+/**
+ * Compteur annuel pour les numéros d'ordre de mission (N/MM/AAAA).
+ */
 model MissionOrderSequence {
-  year    Int
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  lastSeq Int @default(0) @map("last_seq")
+  year           Int
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  lastSeq        Int          @default(0) @map("last_seq")
 
   @@id([organizationId, year])
   @@map("mission_order_sequences")
 }
 
 model Mission {
-  id               String        @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId       String        @map("employee_id")
-  employee         Employee      @relation(fields: [employeeId], references: [id])
-  /** Numéro officiel ex. 3/06/2026 */
-  orderNumber      String?       @map("order_number")
-  startDate        DateTime      @map("start_date") @db.Date
-  endDate          DateTime      @map("end_date") @db.Date
+  id               String                  @id @default(cuid())
+  organizationId   String                  @map("organization_id")
+  organization     Organization            @relation(fields: [organizationId], references: [id])
+  employeeId       String                  @map("employee_id")
+  employee         Employee                @relation(fields: [employeeId], references: [id])
+  /**
+   * Numéro officiel ex. 3/06/2026
+   */
+  orderNumber      String?                 @map("order_number")
+  startDate        DateTime                @map("start_date") @db.Date
+  endDate          DateTime                @map("end_date") @db.Date
   reason           String
   location         String?
   transport        String?
   lodging          String?
   expenses         String?
-  originStructure  Structure?    @map("origin_structure")
-  hostStructure    Structure?    @map("host_structure")
+  originStructure  Structure?              @map("origin_structure")
+  hostStructure    Structure?              @map("host_structure")
   submissionSource MissionSubmissionSource @default(HR_DASHBOARD) @map("submission_source")
-  daysCompleted    Int           @default(0) @map("days_completed")
-  status           RequestStatus @default(PENDING)
-  approvedBy       String?       @map("approved_by")
-  cancelledAt      DateTime?     @map("cancelled_at")
-  cancelledBy      String?       @map("cancelled_by")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+  daysCompleted    Int                     @default(0) @map("days_completed")
+  status           RequestStatus           @default(PENDING)
+  approvedBy       String?                 @map("approved_by")
+  cancelledAt      DateTime?               @map("cancelled_at")
+  cancelledBy      String?                 @map("cancelled_by")
+  createdAt        DateTime                @default(now()) @map("created_at")
+  updatedAt        DateTime                @updatedAt @map("updated_at")
 
   @@unique([organizationId, orderNumber])
   @@map("missions")
 }
 
 model FraudAttempt {
-  id         String   @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId String   @map("employee_id")
-  employee   Employee @relation(fields: [employeeId], references: [id])
-  timestamp  DateTime @default(now())
-  lat        Float
-  lng        Float
-  distanceM  Float    @map("distance_m")
-  type       String
-  rawMessage String?  @map("raw_message")
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  employeeId     String       @map("employee_id")
+  employee       Employee     @relation(fields: [employeeId], references: [id])
+  timestamp      DateTime     @default(now())
+  lat            Float
+  lng            Float
+  distanceM      Float        @map("distance_m")
+  type           String
+  rawMessage     String?      @map("raw_message")
 
   @@index([organizationId])
   @@map("fraud_attempts")
 }
 
 model Holiday {
-  id        String   @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  name      String
-  date      DateTime @db.Date
-  recurring Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at")
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  date           DateTime     @db.Date
+  recurring      Boolean      @default(false)
+  createdAt      DateTime     @default(now()) @map("created_at")
 
   @@index([organizationId])
   @@map("holidays")
 }
 
 model HrRemark {
-  id         String   @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId String   @map("employee_id")
-  employee   Employee @relation(fields: [employeeId], references: [id])
-  category   String
-  level      Int?
-  content    String   @db.Text
-  authorId   String   @map("author_id")
-  author     User     @relation(fields: [authorId], references: [id])
-  createdAt  DateTime @default(now()) @map("created_at")
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  employeeId     String       @map("employee_id")
+  employee       Employee     @relation(fields: [employeeId], references: [id])
+  category       String
+  level          Int?
+  content        String       @db.Text
+  authorId       String       @map("author_id")
+  author         User         @relation(fields: [authorId], references: [id])
+  createdAt      DateTime     @default(now()) @map("created_at")
 
   @@index([organizationId])
   @@map("hr_remarks")
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  actorId    String   @map("actor_id")
-  actor      User     @relation(fields: [actorId], references: [id])
-  action     String
-  entity     String
-  entityId   String   @map("entity_id")
-  beforeJson String?  @map("before_json") @db.Text
-  afterJson  String?  @map("after_json") @db.Text
-  createdAt  DateTime @default(now()) @map("created_at")
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  actorId        String       @map("actor_id")
+  actor          User         @relation(fields: [actorId], references: [id])
+  action         String
+  entity         String
+  entityId       String       @map("entity_id")
+  beforeJson     String?      @map("before_json") @db.Text
+  afterJson      String?      @map("after_json") @db.Text
+  createdAt      DateTime     @default(now()) @map("created_at")
 
   @@index([organizationId])
   @@map("audit_logs")
 }
 
-/** Traçabilité des formulaires publics soumis par les employés (lien WhatsApp). */
+/**
+ * Traçabilité des formulaires publics soumis par les employés (lien WhatsApp).
+ */
 model PublicSubmissionLog {
-  id         String              @id @default(cuid())
-  organizationId   String       @map("organization_id")
-  organization     Organization @relation(fields: [organizationId], references: [id])
-  employeeId String              @map("employee_id")
-  employee   Employee            @relation(fields: [employeeId], references: [id])
-  type       PublicSubmissionType
-  entity     String
-  entityId   String              @map("entity_id")
-  ipAddress  String?             @map("ip_address")
-  userAgent  String?             @map("user_agent") @db.Text
-  payloadJson String?            @map("payload_json") @db.Text
-  createdAt  DateTime            @default(now()) @map("created_at")
+  id             String               @id @default(cuid())
+  organizationId String               @map("organization_id")
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+  employeeId     String               @map("employee_id")
+  employee       Employee             @relation(fields: [employeeId], references: [id])
+  type           PublicSubmissionType
+  entity         String
+  entityId       String               @map("entity_id")
+  ipAddress      String?              @map("ip_address")
+  userAgent      String?              @map("user_agent") @db.Text
+  payloadJson    String?              @map("payload_json") @db.Text
+  createdAt      DateTime             @default(now()) @map("created_at")
 
   @@index([employeeId, createdAt])
   @@index([type, entityId])
   @@index([organizationId])
   @@map("public_submission_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Paie (espace Paie). Tables propres : le module ne modifie jamais les pointages.
+// ---------------------------------------------------------------------------
+
+/**
+ * Profil paie d'un utilisateur, par structure (employeur).
+ */
+enum PayrollRole {
+  GESTIONNAIRE // RH : dossiers, présences, variables, préparation et bulletins
+  ADMIN_FONCTIONNEL // RH : idem + rubriques et paramètres de paie
+  DAF // DAF / Comptabilité : vérification, états
+  DG // Direction Générale : validation, tableaux de bord
+  LECTURE // consultation seule
+}
+
+enum PayrollPeriodStatus {
+  PREPARATION
+  CONTROLE_RH
+  VERIFICATION_DAF
+  VALIDATION_DG
+  VALIDEE
+  CLOTUREE
+}
+
+enum PayrollContractType {
+  CDI
+  CDD
+  TEMPORAIRE
+  APPRENTISSAGE
+  AUTRE
+}
+
+enum PayrollSituation {
+  ACTIF
+  SUSPENDU
+  CONGE
+  SORTI
+}
+
+enum PayrollCnpsStatus {
+  IMMATRICULE
+  EN_COURS
+  NON_IMMATRICULE
+}
+
+enum PayrollPaymentMethod {
+  VIREMENT
+  CHEQUE
+  ESPECES
+}
+
+/**
+ * Gain, retenue, charge patronale propre à l'entreprise, ou ligne d'information.
+ */
+enum PayrollRubricKind {
+  GAIN
+  DEDUCTION
+  EMPLOYER
+  INFO
+}
+
+enum PayrollRubricFrequency {
+  FIXE
+  VARIABLE
+  PONCTUELLE
+}
+
+/**
+ * Montant ; taux × base ; heures × taux horaire × coefficient.
+ */
+enum PayrollCalcMode {
+  AMOUNT
+  RATE
+  HOURS
+}
+
+/**
+ * Base d'une rubrique calculée au taux.
+ */
+enum PayrollRubricBase {
+  BASE_SALARY // salaire de base
+  BASE_SURSALAIRE // salaire de base + sursalaire
+  TAXABLE_CASH // gains en numéraire imposables (avant avantages calculés)
+  GROSS_CASH // total des gains en numéraire
+}
+
+enum PayrollDayCode {
+  PRESENT
+  ABSENCE_JUSTIFIEE
+  ABSENCE_INJUSTIFIEE
+  RETARD
+  DEPART_ANTICIPE
+  PERMISSION
+  CONGE_ANNUEL
+  CONGE_MALADIE
+  CONGE_TECHNIQUE
+  MISSION
+  FERIE
+  REPOS
+}
+
+enum PayrollEntrySource {
+  PREFILL // pré-rempli depuis les pointages, autorisations et missions
+  MANUAL // saisi ou corrigé par la gestionnaire
+}
+
+enum PayrollVariableSource {
+  MANUAL
+  ATTENDANCE // calculé depuis les présences paie (heures sup, absences non payées)
+  LOAN // échéance de prêt ou d'avance
+}
+
+enum PayslipStatus {
+  DRAFT // provisoire (période non validée)
+  FINAL // définitif (période validée)
+  SUPERSEDED // remplacé par une régularisation
+}
+
+/**
+ * Employeur juridique : une fiche par structure de l'entreprise (SCPB, AFREXIA…).
+ */
+model PayrollEmployer {
+  id              String          @id @default(cuid())
+  organizationId  String          @map("organization_id")
+  organization    Organization    @relation(fields: [organizationId], references: [id])
+  structure       Structure
+  legalName       String          @map("legal_name")
+  address         String?
+  city            String?
+  phone           String?
+  email           String?
+  /**
+   * Numéro d'identifiant unique (contribuable).
+   */
+  taxNumber       String?         @map("tax_number")
+  tradeRegister   String?         @map("trade_register")
+  cnpsNumber      String?         @map("cnps_number")
+  bankName        String?         @map("bank_name")
+  bankAccount     String?         @map("bank_account")
+  /**
+   * Établissements, bureaux et sites (texte libre, un par ligne).
+   */
+  establishments  String?         @db.Text
+  /**
+   * Taux accidents du travail de l'employeur (%), selon sa classe de risque CNPS.
+   */
+  atRate          Float           @default(1.75) @map("at_rate")
+  signatoryName   String?         @map("signatory_name")
+  signatoryTitle  String?         @map("signatory_title")
+  /**
+   * Matricule paie : préfixe + numéro (SCPB-001).
+   */
+  matriculePrefix String          @map("matricule_prefix")
+  nextMatricule   Int             @default(1) @map("next_matricule")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  periods         PayrollPeriod[]
+
+  @@unique([organizationId, structure])
+  @@map("payroll_employers")
+}
+
+model PayrollAccess {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  userId         String       @map("user_id")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  structure      Structure
+  role           PayrollRole
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@unique([userId, structure])
+  @@index([organizationId])
+  @@map("payroll_accesses")
+}
+
+/**
+ * Dossier paie d'un employé (le matricule de pointage reste inchangé).
+ */
+model PayrollProfile {
+  id               String               @id @default(cuid())
+  organizationId   String               @map("organization_id")
+  organization     Organization         @relation(fields: [organizationId], references: [id])
+  employeeId       String               @unique @map("employee_id")
+  employee         Employee             @relation(fields: [employeeId], references: [id])
+  payrollMatricule String               @map("payroll_matricule")
+  gender           String?
+  birthDate        DateTime?            @map("birth_date") @db.Date
+  birthPlace       String?              @map("birth_place")
+  nationality      String?
+  idNumber         String?              @map("id_number")
+  address          String?
+  phone            String?
+  email            String?
+  emergencyName    String?              @map("emergency_name")
+  emergencyPhone   String?              @map("emergency_phone")
+  jobTitle         String?              @map("job_title")
+  department       String?
+  establishment    String?
+  managerId        String?              @map("manager_id")
+  manager          Employee?            @relation("PayrollManager", fields: [managerId], references: [id], onDelete: SetNull)
+  category         String?
+  grade            String?
+  hireDate         DateTime?            @map("hire_date") @db.Date
+  cnpsNumber       String?              @map("cnps_number")
+  cnpsStatus       PayrollCnpsStatus    @default(EN_COURS) @map("cnps_status")
+  bankName         String?              @map("bank_name")
+  bankAccount      String?              @map("bank_account")
+  paymentMethod    PayrollPaymentMethod @default(VIREMENT) @map("payment_method")
+  situation        PayrollSituation     @default(ACTIF)
+  exitDate         DateTime?            @map("exit_date") @db.Date
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+
+  @@unique([organizationId, payrollMatricule])
+  @@map("payroll_profiles")
+}
+
+/**
+ * Contrat ou avenant : chaque changement de poste ou de salaire est une nouvelle ligne (historique).
+ */
+model PayrollContract {
+  id             String              @id @default(cuid())
+  organizationId String              @map("organization_id")
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  employeeId     String              @map("employee_id")
+  employee       Employee            @relation(fields: [employeeId], references: [id])
+  type           PayrollContractType
+  isAmendment    Boolean             @default(false) @map("is_amendment")
+  startDate      DateTime            @map("start_date") @db.Date
+  endDate        DateTime?           @map("end_date") @db.Date
+  trialEndDate   DateTime?           @map("trial_end_date") @db.Date
+  jobTitle       String?             @map("job_title")
+  category       String?
+  grade          String?
+  baseSalary     Int                 @map("base_salary")
+  sursalaire     Int                 @default(0)
+  weeklyHours    Float               @default(40) @map("weekly_hours")
+  reason         String?
+  createdById    String?             @map("created_by_id")
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  @@index([organizationId, employeeId, startDate])
+  @@map("payroll_contracts")
+}
+
+/**
+ * Rubrique de paie, paramétrable sans toucher au code.
+ */
+model PayrollRubric {
+  id             String                 @id @default(cuid())
+  organizationId String                 @map("organization_id")
+  organization   Organization           @relation(fields: [organizationId], references: [id])
+  code           String
+  name           String
+  kind           PayrollRubricKind
+  frequency      PayrollRubricFrequency @default(VARIABLE)
+  calcMode       PayrollCalcMode        @default(AMOUNT) @map("calc_mode")
+  base           PayrollRubricBase?
+  /**
+   * Taux (%) par défaut pour le mode RATE, coefficient (1,2 = +20 %) pour HOURS.
+   */
+  defaultRate    Float?                 @map("default_rate")
+  defaultAmount  Int?                   @map("default_amount")
+  /**
+   * Compte dans le total des gains (brut). Faux : remboursement de frais, avantage calculé…
+   */
+  inGross        Boolean                @default(true) @map("in_gross")
+  /**
+   * Soumis à l'IRPP (salaire taxable).
+   */
+  taxable        Boolean                @default(true)
+  /**
+   * Soumis aux cotisations CNPS.
+   */
+  cnps           Boolean                @default(true)
+  /**
+   * Versé en numéraire avec le net (faux : avantage en nature).
+   */
+  cashPaid       Boolean                @default(true) @map("cash_paid")
+  accountCode    String?                @map("account_code")
+  validFrom      DateTime?              @map("valid_from") @db.Date
+  validTo        DateTime?              @map("valid_to") @db.Date
+  sortOrder      Int                    @default(100) @map("sort_order")
+  active         Boolean                @default(true)
+  /**
+   * Rubrique utilisée par le moteur (salaire de base, heures sup…) : code non modifiable.
+   */
+  system         Boolean                @default(false)
+  notes          String?
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  employeeItems  PayrollEmployeeItem[]
+  variables      PayrollVariable[]
+
+  @@unique([organizationId, code])
+  @@map("payroll_rubrics")
+}
+
+/**
+ * Élément fixe d'un salarié (prime, indemnité, retenue récurrente).
+ */
+model PayrollEmployeeItem {
+  id             String        @id @default(cuid())
+  organizationId String        @map("organization_id")
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  employeeId     String        @map("employee_id")
+  employee       Employee      @relation(fields: [employeeId], references: [id])
+  rubricId       String        @map("rubric_id")
+  rubric         PayrollRubric @relation(fields: [rubricId], references: [id])
+  amount         Int?
+  rate           Float?
+  quantity       Float?
+  validFrom      DateTime      @map("valid_from") @db.Date
+  validTo        DateTime?     @map("valid_to") @db.Date
+  note           String?
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  @@index([organizationId, employeeId])
+  @@map("payroll_employee_items")
+}
+
+/**
+ * Paramètre légal ou barème daté (CNPS, IRPP, CAC, CFC, FNE, RAV, TDL…).
+ */
+model PayrollParameter {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  key            String
+  label          String
+  /**
+   * Valeur simple (taux en %, montant en FCFA).
+   */
+  value          Float?
+  /**
+   * Barème : [{ upTo: number | null, rate?: number, amount?: number }].
+   */
+  table          Json?
+  effectiveFrom  DateTime     @map("effective_from") @db.Date
+  effectiveTo    DateTime?    @map("effective_to") @db.Date
+  /**
+   * Faux tant que la DAF ou un expert n'a pas confirmé la valeur.
+   */
+  validated      Boolean      @default(false)
+  validatedById  String?      @map("validated_by_id")
+  validatedAt    DateTime?    @map("validated_at")
+  source         String?
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@unique([organizationId, key, effectiveFrom])
+  @@map("payroll_parameters")
+}
+
+/**
+ * Mois de paie d'un employeur et son circuit de validation.
+ */
+model PayrollPeriod {
+  id             String              @id @default(cuid())
+  organizationId String              @map("organization_id")
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  employerId     String              @map("employer_id")
+  employer       PayrollEmployer     @relation(fields: [employerId], references: [id])
+  /**
+   * AAAA-MM
+   */
+  month          String
+  status         PayrollPeriodStatus @default(PREPARATION)
+  paymentDate    DateTime?           @map("payment_date") @db.Date
+  computedAt     DateTime?           @map("computed_at")
+  /**
+   * Étapes : [{ status, by, byName, at, comment }].
+   */
+  history        Json                @default("[]")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+  variables      PayrollVariable[]
+  payslips       Payslip[]
+
+  @@unique([organizationId, employerId, month])
+  @@map("payroll_periods")
+}
+
+/**
+ * Présence paie d'un salarié pour un jour (séparée des pointages WhatsApp).
+ */
+model PayrollAttendanceDay {
+  id              String             @id @default(cuid())
+  organizationId  String             @map("organization_id")
+  organization    Organization       @relation(fields: [organizationId], references: [id])
+  employeeId      String             @map("employee_id")
+  employee        Employee           @relation(fields: [employeeId], references: [id])
+  date            DateTime           @db.Date
+  code            PayrollDayCode
+  overtimeMinutes Int                @default(0) @map("overtime_minutes")
+  source          PayrollEntrySource @default(MANUAL)
+  note            String?
+  updatedById     String?            @map("updated_by_id")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  @@unique([employeeId, date])
+  @@index([organizationId, date])
+  @@map("payroll_attendance_days")
+}
+
+/**
+ * Élément variable du mois (prime, avance, retenue, heures sup…).
+ */
+model PayrollVariable {
+  id             String                @id @default(cuid())
+  organizationId String                @map("organization_id")
+  organization   Organization          @relation(fields: [organizationId], references: [id])
+  periodId       String                @map("period_id")
+  period         PayrollPeriod         @relation(fields: [periodId], references: [id])
+  employeeId     String                @map("employee_id")
+  employee       Employee              @relation(fields: [employeeId], references: [id])
+  rubricId       String                @map("rubric_id")
+  rubric         PayrollRubric         @relation(fields: [rubricId], references: [id])
+  amount         Int?
+  rate           Float?
+  quantity       Float?
+  source         PayrollVariableSource @default(MANUAL)
+  loanId         String?               @map("loan_id")
+  loan           PayrollLoan?          @relation(fields: [loanId], references: [id])
+  note           String?
+  createdById    String?               @map("created_by_id")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+
+  @@index([organizationId, periodId])
+  @@map("payroll_variables")
+}
+
+/**
+ * Prêt ou avance remboursé par mensualités retenues sur la paie.
+ */
+model PayrollLoan {
+  id                 String            @id @default(cuid())
+  organizationId     String            @map("organization_id")
+  organization       Organization      @relation(fields: [organizationId], references: [id])
+  employeeId         String            @map("employee_id")
+  employee           Employee          @relation(fields: [employeeId], references: [id])
+  label              String
+  principal          Int
+  monthlyInstallment Int               @map("monthly_installment")
+  /**
+   * Premier mois de retenue (AAAA-MM).
+   */
+  startMonth         String            @map("start_month")
+  grantedAt          DateTime          @map("granted_at") @db.Date
+  active             Boolean           @default(true)
+  note               String?
+  createdAt          DateTime          @default(now()) @map("created_at")
+  installments       PayrollVariable[]
+
+  @@index([organizationId, employeeId])
+  @@map("payroll_loans")
+}
+
+/**
+ * Bulletin : calcul figé (lignes, totaux, paramètres utilisés), réédité à l'identique.
+ */
+model Payslip {
+  id                 String        @id @default(cuid())
+  organizationId     String        @map("organization_id")
+  organization       Organization  @relation(fields: [organizationId], references: [id])
+  periodId           String        @map("period_id")
+  period             PayrollPeriod @relation(fields: [periodId], references: [id])
+  employeeId         String        @map("employee_id")
+  employee           Employee      @relation(fields: [employeeId], references: [id])
+  version            Int           @default(1)
+  status             PayslipStatus @default(DRAFT)
+  /**
+   * Bulletin définitif que celui-ci régularise.
+   */
+  correctsId         String?       @map("corrects_id")
+  /**
+   * Identité, contrat et présence au moment du calcul.
+   */
+  snapshot           Json
+  lines              Json
+  gross              Int
+  taxable            Int
+  cnpsBase           Int           @map("cnps_base")
+  employeeDeductions Int           @map("employee_deductions")
+  employerCharges    Int           @map("employer_charges")
+  net                Int
+  employerCost       Int           @map("employer_cost")
+  parameters         Json
+  computedAt         DateTime      @default(now()) @map("computed_at")
+  finalizedAt        DateTime?     @map("finalized_at")
+
+  @@index([organizationId, periodId])
+  @@index([organizationId, employeeId])
+  @@map("payslips")
+}
+
+/**
+ * Pièce jointe du dossier salarié (contrat, avenant, justificatif) : fichier dans le stockage privé « payroll ».
+ */
+model PayrollDocument {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  employeeId     String       @map("employee_id")
+  employee       Employee     @relation(fields: [employeeId], references: [id])
+  type           String
+  name           String
+  path           String
+  mimeType       String       @map("mime_type")
+  size           Int
+  uploadedById   String?      @map("uploaded_by_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@index([organizationId, employeeId])
+  @@map("payroll_documents")
 }

@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
 
     const where = {
       active: true,
+      clocksIn: true,
       ...(service && { service }),
       ...(q.length >= 1 && {
         OR: [
