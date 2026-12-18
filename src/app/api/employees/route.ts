@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireTenant, AuthUnavailableError, authUnavailableResponse } from "@/lib/auth";
@@ -9,11 +8,11 @@ import {
   syncEmployeeWhatsappPhones,
 } from "@/lib/employee-whatsapp";
 import { sendEmployeeWelcomeWhatsAppToPhones } from "@/lib/employee-welcome";
-import { STRUCTURE_CODES, structureBrand } from "@/lib/brand";
-import { orgBaseUrl, type Db } from "@/lib/tenant";
+import { STRUCTURE_CODES } from "@/lib/brand";
+import { orgBaseUrl } from "@/lib/tenant";
 import { assertOrgSites, assertOrgStructure, OrgValidationError } from "@/lib/org-validation";
-import { listOrgServices, matriculeServiceCode, normalizeService } from "@/lib/services";
-import { INTERN_MATRICULE_CODE } from "@/lib/interns";
+import { listOrgServices, normalizeService } from "@/lib/services";
+import { generateUniqueMatricule } from "@/lib/employee-matricule";
 import { INTERNSHIP_INCLUDE, InternshipInputError, internshipData, internshipInputSchema } from "@/lib/internship-input";
 
 const EMPLOYEE_INCLUDE = {
@@ -41,33 +40,6 @@ const createEmployeeSchema = z
     message: "Les dates et l'école du stage sont requises pour un stagiaire.",
     path: ["internship"],
   });
-
-/**
- * Préfixe : STRUCTURE-SERVICE- (STRUCTURE-STG- pour un stagiaire).
- * Suffixe numérique aléatoire, vérifié unique dans l'entreprise.
- */
-async function generateUniqueMatricule(db: Db, service: string, structure: string, intern = false): Promise<string> {
-  const dept = intern ? INTERN_MATRICULE_CODE : matriculeServiceCode(service);
-  const struct = structureBrand(structure)?.matriculePrefix ?? structure.trim().toUpperCase();
-  const prefix = `${struct}-${dept}-`;
-
-  const maxAttempts = 80;
-  for (let i = 0; i < maxAttempts; i++) {
-    const suffix = String(randomInt(0, 10_000)).padStart(4, "0");
-    const candidate = `${prefix}${suffix}`;
-    const taken = await db.employee.findFirst({ where: { matricule: candidate }, select: { id: true } });
-    if (!taken) return candidate;
-  }
-
-  for (let i = 0; i < 40; i++) {
-    const suffix = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    const candidate = `${prefix}${suffix}`;
-    const taken = await db.employee.findFirst({ where: { matricule: candidate }, select: { id: true } });
-    if (!taken) return candidate;
-  }
-
-  throw new Error("Impossible de générer un matricule unique");
-}
 
 export async function GET(request: NextRequest) {
   try {

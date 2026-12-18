@@ -9,7 +9,7 @@ const createUserSchema = z.object({
   email: z.string().email("Email invalide"),
   password: z.string().min(8, "Mot de passe : 8 caractères minimum"),
   name: z.string().min(1, "Le nom est requis"),
-  role: z.enum(["HR", "ADMIN", "DG"]),
+  role: z.enum(["HR", "ADMIN", "DG", "DAF"]),
   whatsappPhone: z.string().optional().nullable(),
 });
 

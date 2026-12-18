@@ -26,6 +26,14 @@ function loadDataUrl(path: string): Promise<string | null> {
   return p;
 }
 
+/** Logo d'une structure en data URL (null si aucun fichier ou échec de chargement). */
+export async function structureLogoDataUrl(code: string | null | undefined): Promise<{ data: string; aspect: number } | null> {
+  if (!isStructureCode(code)) return null;
+  const brand = STRUCTURE_BRANDS[code];
+  const data = brand.logo ? await loadDataUrl(brand.logo) : null;
+  return data ? { data, aspect: brand.logoAspect } : null;
+}
+
 /**
  * Ajoute les logos des structures en haut à droite de la page courante d'un PDF jsPDF.
  * Sans fichier de logo (ou en cas d'échec de chargement), rien n'est ajouté : l'export reste valide.

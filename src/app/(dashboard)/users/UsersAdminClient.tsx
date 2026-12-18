@@ -29,7 +29,7 @@ const emptyForm = {
   name: "",
   email: "",
   password: "",
-  role: "HR" as "HR" | "ADMIN" | "DG",
+  role: "HR" as "HR" | "ADMIN" | "DG" | "DAF",
   whatsappPhone: "",
 };
 
@@ -315,12 +315,23 @@ export default function UsersAdminClient({ currentUserId }: { currentUserId: str
               </div>
             )}
           </Field>
-          <Field label="Rôle" required hint={form.role === "DG" ? "Consultation : le DG ne modifie pas les paramètres." : undefined}>
+          <Field
+            label="Rôle"
+            required
+            hint={
+              form.role === "DG"
+                ? "Consultation : le DG ne modifie pas les paramètres."
+                : form.role === "DAF"
+                  ? "N'accède qu'à l'espace Paie, selon les accès donnés dans Paie › Accès paie."
+                  : undefined
+            }
+          >
             {(id) => (
               <Select id={id} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as typeof form.role })}>
                 <option value="HR">Ressources humaines</option>
                 <option value="ADMIN">Administrateur</option>
                 <option value="DG">Direction générale</option>
+                <option value="DAF">DAF / Comptabilité</option>
               </Select>
             )}
           </Field>

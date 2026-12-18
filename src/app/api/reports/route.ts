@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     };
 
     const employeeWhere = {
-      ...(employeeId ? { id: employeeId } : { active: true }),
+      ...(employeeId ? { id: employeeId } : { active: true, clocksIn: true }),
       ...(service && { service }),
       ...(structure && { structure: structure as Structure }),
       ...(kind && { kind }),

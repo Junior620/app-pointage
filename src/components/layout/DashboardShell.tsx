@@ -3,17 +3,20 @@
 import { useCallback, useState, type ReactNode } from "react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
+import type { NavContext } from "@/lib/navigation";
 
 /** Cadre du dashboard : menu latéral (panneau sur mobile) + en-tête + contenu. */
 export default function DashboardShell({
   userName,
   userEmail,
   userRole,
+  nav,
   children,
 }: {
   userName: string;
   userEmail: string;
   userRole: string;
+  nav: NavContext;
   children: ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -27,7 +30,7 @@ export default function DashboardShell({
       >
         Aller au contenu
       </a>
-      <Sidebar userRole={userRole} mobileOpen={mobileOpen} onMobileClose={closeMobile} />
+      <Sidebar nav={nav} mobileOpen={mobileOpen} onMobileClose={closeMobile} />
       <div className="lg:pl-64">
         <Header
           userName={userName}

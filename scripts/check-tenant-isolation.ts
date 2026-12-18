@@ -66,6 +66,15 @@ async function main() {
     const internB = await b.internship.create({
       data: { organizationId: orgB.id, employeeId: empB.id, startDate: day, endDate: day, school: "École B" },
     });
+    // Paie de B
+    const employerB = await b.payrollEmployer.create({
+      data: { organizationId: orgB.id, structure: "GOLDENBEANS", legalName: "Employeur B", matriculePrefix: "GB" },
+    });
+    const profileB = await b.payrollProfile.create({ data: { organizationId: orgB.id, employeeId: empB.id, payrollMatricule: "GB-001" } });
+    const periodB = await b.payrollPeriod.create({ data: { organizationId: orgB.id, employerId: employerB.id, month: "2026-10" } });
+    const slipB = await b.payslip.create({
+      data: { organizationId: orgB.id, periodId: periodB.id, employeeId: empB.id, gross: 500000, taxable: 500000, cnpsBase: 500000, employeeDeductions: 100000, employerCharges: 80000, net: 400000, employerCost: 580000, lines: [], snapshot: {}, parameters: {} },
+    });
 
     // Même matricule autorisé dans une autre entreprise
     const empA = await a.employee.create({
@@ -94,7 +103,17 @@ async function main() {
       (await a.employee.groupBy({ by: ["structure"], _count: true })).every((g) => g.structure !== "GOLDENBEANS")
     );
 
+    check("dossier paie de B → introuvable", (await a.payrollProfile.findUnique({ where: { id: profileB.id } })) === null);
+    check("dossier paie par employeeId de B → introuvable", (await a.payrollProfile.findUnique({ where: { employeeId: empB.id } })) === null);
+    check("bulletins de B → invisibles", (await a.payslip.findMany({ where: { employeeId: empB.id } })).length === 0);
+    check("somme des salaires de B → vide", (await a.payslip.aggregate({ _sum: { net: true }, where: { id: slipB.id } }))._sum.net === null);
+    check("mois de paie de B → introuvable", (await a.payrollPeriod.findFirst({ where: { id: periodB.id } })) === null);
+
     // Écritures
+    await rejects("modifier un bulletin de B → refusé", () => a.payslip.update({ where: { id: slipB.id }, data: { net: 1 } }));
+    await rejects("créer un dossier paie dans B → refusé", () =>
+      a.payrollProfile.create({ data: { organizationId: orgB.id, employeeId: empB.id, payrollMatricule: "X-1" } })
+    );
     await rejects("update d'une ligne de B → refusé", () => a.employee.update({ where: { id: empB.id }, data: { firstName: "X" } }));
     check("updateMany sur B → 0", (await a.leaveRequest.updateMany({ where: { id: leaveB.id }, data: { reason: "X" } })).count === 0);
     await rejects("delete d'une ligne de B → refusé", () => a.attendanceRecord.delete({ where: { id: recB.id } }));
@@ -127,6 +146,10 @@ async function main() {
   } finally {
     for (const org of [orgA, orgB]) {
       const where = { organizationId: org.id };
+      await prisma.payslip.deleteMany({ where });
+      await prisma.payrollPeriod.deleteMany({ where });
+      await prisma.payrollProfile.deleteMany({ where });
+      await prisma.payrollEmployer.deleteMany({ where });
       await prisma.internship.deleteMany({ where });
       await prisma.attendanceRecord.deleteMany({ where });
       await prisma.leaveRequest.deleteMany({ where });

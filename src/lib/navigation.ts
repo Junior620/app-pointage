@@ -11,6 +11,14 @@ import {
   Coffee,
   UserCog,
   GraduationCap,
+  Wallet,
+  Contact,
+  CalendarDays,
+  Calculator,
+  FileSpreadsheet,
+  Archive,
+  SlidersHorizontal,
+  KeyRound,
 } from "lucide-react";
 
 /** Clé des compteurs « à traiter » renvoyés par GET /api/nav-counts. */
@@ -24,7 +32,13 @@ export type NavLink = {
   icon: LucideIcon;
   adminOnly?: boolean;
   countKey?: NavCountKey;
+  /** Espace Paie : visible seulement avec un profil paie (ou, pour `payrollAdmin`, aux administrateurs). */
+  payroll?: boolean;
+  payrollAdmin?: boolean;
 };
+
+/** Ce qui décide des liens visibles : rôle de l'application et accès à l'espace Paie. */
+export type NavContext = { role: string; payrollEnabled: boolean; payrollAccess: boolean };
 
 export type NavGroup = {
   label: string;
@@ -64,12 +78,33 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings", label: "Paramètres", icon: Settings },
     ],
   },
+  {
+    label: "Paie",
+    links: [
+      { href: "/payroll", label: "Synthèse paie", icon: Wallet, payroll: true },
+      { href: "/payroll/employees", label: "Dossiers salariés", icon: Contact, payroll: true },
+      { href: "/payroll/attendance", label: "Présences paie", icon: CalendarDays, payroll: true },
+      { href: "/payroll/periods", label: "Paie du mois", icon: Calculator, payroll: true },
+      { href: "/payroll/reports", label: "États sociaux et fiscaux", menuLabel: "États", icon: FileSpreadsheet, payroll: true },
+      { href: "/payroll/archives", label: "Archives paie", menuLabel: "Archives", icon: Archive, payroll: true },
+      { href: "/payroll/settings", label: "Paramètres paie", icon: SlidersHorizontal, payroll: true },
+      { href: "/payroll/access", label: "Accès paie", icon: KeyRound, payrollAdmin: true },
+    ],
+  },
 ];
+
+/** Lien visible pour ce compte ? Le rôle DAF ne voit que l'espace Paie. */
+export function isLinkVisible(link: NavLink, ctx: NavContext): boolean {
+  if (link.payrollAdmin) return ctx.payrollEnabled && ctx.role === "ADMIN";
+  if (link.payroll) return ctx.payrollEnabled && ctx.payrollAccess;
+  if (ctx.role === "DAF") return false;
+  return !link.adminOnly || ctx.role === "ADMIN";
+}
 
 export const NAV_LINKS: NavLink[] = NAV_GROUPS.flatMap((g) => g.links);
 
 export function isNavLinkActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
+  if (href === "/" || href === "/payroll") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -84,6 +119,7 @@ export const ROLE_LABELS: Record<string, string> = {
   ADMIN: "Administrateur",
   HR: "Ressources humaines",
   DG: "Direction générale",
+  DAF: "DAF / Comptabilité",
 };
 
 export function roleLabel(role: string): string {
