@@ -3,6 +3,7 @@
 import type { jsPDF } from "jspdf";
 import { createPdf, lastTableY, PDF_COLORS } from "@/lib/pdf-kit";
 import { structureLogoDataUrl } from "@/lib/pdf-branding";
+import { STRUCTURE_BRANDS, isStructureCode } from "@/lib/brand";
 import type { PayLine } from "./engine";
 import { CONTRACT_TYPE_LABELS, PAYMENT_METHOD_LABELS, fmtMoney, monthLabel } from "./labels";
 
@@ -57,7 +58,14 @@ export type PayslipDoc = {
 
 export type PayslipBatch = { period: { month: string; paymentDate: string | null }; data: PayslipDoc[] };
 
-const BEIGE: [number, number, number] = [253, 240, 214];
+/** Couleur de la société (brand.ts) et sa teinte claire pour le fond du bloc INFORMATIONS. */
+function structureColors(structure: string): { solid: RGB; tint: RGB } {
+  const hex = isStructureCode(structure) ? STRUCTURE_BRANDS[structure].hex : "#d6a64a";
+  const solid = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB;
+  const tint = solid.map((c) => Math.round(255 - (255 - c) * 0.16)) as RGB;
+  return { solid, tint };
+}
+type RGB = [number, number, number];
 const fr = (key: string | null | undefined) => (key ? key.split("-").reverse().join("/") : "");
 
 function periodRange(month: string): [string, string] {
@@ -144,10 +152,15 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
 
   const bx = L + 75;
   const bw = W - 75;
-  doc.setFillColor(...BEIGE);
+  const colors = structureColors(emp.structure);
+  doc.setFillColor(...colors.tint);
   doc.rect(bx, y2, bw, h2, "FD");
+  doc.setFillColor(...colors.solid);
+  doc.rect(bx, y2, bw, 6.5, "FD");
   doc.setFont("helvetica", "bold");
+  doc.setTextColor(255, 255, 255);
   doc.text("INFORMATIONS", bx + bw / 2, y2 + 4.5, { align: "center" });
+  doc.setTextColor(...PDF_COLORS.ink);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.8);
   const col2 = bx + bw / 2 + 2;
@@ -155,8 +168,15 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
     doc.setFont("helvetica", "normal");
     doc.text(label, x, yy);
     if (value) {
+      const labelW = doc.getTextWidth(label);
+      const room = bw / 2 - labelW - 6;
       doc.setFont("helvetica", bold ? "bold" : "normal");
-      doc.text(value, x + doc.getTextWidth(label) + 2, yy, { maxWidth: bw / 2 - doc.getTextWidth(label) - 6 });
+      // Valeur longue (n° de compte…) : on réduit la taille pour rester sur une ligne.
+      let size = 7.8;
+      while (size > 5.5 && (doc.getStringUnitWidth(value) * size) / doc.internal.scaleFactor > room) size -= 0.2;
+      doc.setFontSize(size);
+      doc.text(value, x + labelW + 2, yy, { maxWidth: room });
+      doc.setFontSize(7.8);
     }
   };
   const r = (i: number) => y2 + 11 + i * 5.2;
