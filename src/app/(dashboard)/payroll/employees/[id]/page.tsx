@@ -420,7 +420,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
         </CardBody>
       </Card>
 
-      {modal === "profile" && <ProfileModal id={id} initial={profileFromApi(p)} managers={data.managers} onClose={close} />}
+      {modal === "profile" && <ProfileModal id={id} initial={profileFromApi(p)} managers={data.managers} structure={e.structure} matricule={p.payrollMatricule} me={me} onClose={close} />}
       {modal === "contract" && <ContractModal id={id} current={current} onClose={close} />}
       {modal === "item" && <ItemModal id={id} rubrics={data.rubrics} onClose={close} />}
       {modal === "loan" && <LoanModal id={id} onClose={close} />}
@@ -473,10 +473,56 @@ function SaveModal({ title, description, onClose, onSubmit, children, size = "lg
   );
 }
 
-function ProfileModal({ id, initial, managers, onClose }: { id: string; initial: ProfileValues; managers: Dossier["managers"]; onClose: (r?: boolean) => void }) {
+function ProfileModal({
+  id,
+  initial,
+  managers,
+  structure: current,
+  matricule,
+  me,
+  onClose,
+}: {
+  id: string;
+  initial: ProfileValues;
+  managers: Dossier["managers"];
+  structure: string;
+  matricule: string;
+  me: PayrollMe;
+  onClose: (r?: boolean) => void;
+}) {
   const [v, setV] = useState(initial);
+  const [structure, setStructure] = useState<string>(current);
+  // Sociétés où l'utilisateur peut modifier les dossiers (la société actuelle reste dans la liste).
+  const employers = me.employers.filter((x) => x.structure === current || can(me.access, x.structure, "edit"));
+  const target = employers.find((x) => x.structure === structure);
+  const moving = structure !== current;
   return (
-    <SaveModal title="Modifier le dossier" size="xl" onClose={onClose} onSubmit={() => api(`/api/payroll/employees/${id}`, { method: "PATCH", json: v }).then(() => undefined)}>
+    <SaveModal
+      title="Modifier le dossier"
+      size="xl"
+      onClose={onClose}
+      onSubmit={() => api(`/api/payroll/employees/${id}`, { method: "PATCH", json: { ...v, structure } }).then(() => undefined)}
+    >
+      <div className="space-y-2">
+        <Field label="Société (employeur)">
+          {(fid) => (
+            <Select id={fid} value={structure} onChange={(ev) => setStructure(ev.target.value)}>
+              {employers.map((x) => (
+                <option key={x.structure} value={x.structure}>
+                  {x.legalName}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {moving && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
+            Le salarié passera chez {target?.legalName ?? structure} : nouveau matricule dans sa série (l&apos;actuel, {matricule}, reste dans l&apos;historique), rattachement à
+            cette société aussi pour le pointage. Ses bulletins validés restent dans l&apos;ancienne société ; un bulletin provisoire d&apos;un mois encore en préparation y est
+            supprimé.
+          </p>
+        )}
+      </div>
       <ProfileFields v={v} set={(p) => setV({ ...v, ...p })} managers={managers} />
     </SaveModal>
   );
