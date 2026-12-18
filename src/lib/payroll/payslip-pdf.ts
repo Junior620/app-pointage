@@ -58,9 +58,12 @@ export type PayslipDoc = {
 
 export type PayslipBatch = { period: { month: string; paymentDate: string | null }; data: PayslipDoc[] };
 
-/** Couleur de la société (brand.ts) et sa teinte claire pour le fond du bloc INFORMATIONS. */
+/** Couleur de la société (bulletin, sinon brand.ts) et sa teinte claire pour le fond du bloc INFORMATIONS. */
+/** Couleur du bulletin propre à une société, si elle diffère de sa couleur dans l'application. */
+const PAYSLIP_HEX: Record<string, string> = { SCPB: "#c9a227" };
+
 function structureColors(structure: string): { solid: RGB; tint: RGB } {
-  const hex = isStructureCode(structure) ? STRUCTURE_BRANDS[structure].hex : "#d6a64a";
+  const hex = PAYSLIP_HEX[structure] ?? (isStructureCode(structure) ? STRUCTURE_BRANDS[structure].hex : "#d6a64a");
   const solid = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB;
   const tint = solid.map((c) => Math.round(255 - (255 - c) * 0.16)) as RGB;
   return { solid, tint };
