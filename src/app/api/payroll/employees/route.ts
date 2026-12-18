@@ -122,7 +122,10 @@ export const POST = payrollRoute(async (req, ctx) => {
   }
 
   const employee = await db.employee.findFirstOrThrow({ where: { id: employeeId } });
-  const payrollMatricule = await nextPayrollMatricule(db, employee.structure);
+  const payrollMatricule = await nextPayrollMatricule(db, employee.structure, {
+    department: body.profile?.department || employee.service,
+    hireDate: body.profile?.hireDate || null,
+  });
   const profile = await db.payrollProfile.create({
     data: { ...(toDbFields(body.profile) as object), organizationId: org.id, employeeId, payrollMatricule },
   });

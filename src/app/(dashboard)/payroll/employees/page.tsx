@@ -255,7 +255,7 @@ function CreateModal({ me, onClose }: { me: PayrollMe; onClose: () => void }) {
       open
       onClose={onClose}
       title="Nouveau dossier paie"
-      description="Le matricule paie est attribué automatiquement, dans la série de la société."
+      description="Matricule paie attribué automatiquement : société/département/numéro d’ordre/année d’embauche (ex. SCPB/LOGI/001/2024). Renseignez le département et la date d’embauche."
       size="xl"
       footer={
         <>
@@ -277,7 +277,7 @@ function CreateModal({ me, onClose }: { me: PayrollMe; onClose: () => void }) {
                   .filter((x) => structures.includes(x.structure))
                   .map((x) => (
                     <option key={x.structure} value={x.structure}>
-                      {x.legalName} (matricules {x.matriculePrefix}-…)
+                      {x.legalName} (matricules {x.matriculePrefix}/…)
                     </option>
                   ))}
               </Select>

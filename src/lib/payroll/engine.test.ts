@@ -133,3 +133,13 @@ describe("détail des totaux (clic sur Brut, Imposable, Base CNPS, Net)", () => 
     });
   }
 });
+
+describe("matricule paie : société/département/numéro/année d'embauche", () => {
+  it("format et cas par défaut", async () => {
+    const { formatPayrollMatricule } = await import("./matricule-format");
+    expect(formatPayrollMatricule("SCPB", "Logistique", 1, new Date("2024-03-01T00:00:00Z"))).toBe("SCPB/LOGI/001/2024");
+    expect(formatPayrollMatricule("AFR", "QHSE", 12, "2019-11-15")).toBe("AFR/QHSE/012/2019");
+    expect(formatPayrollMatricule("SCPB", "Ressources humaines", 7, null)).toBe(`SCPB/RESS/007/${new Date().getFullYear()}`);
+    expect(formatPayrollMatricule("AFR", "", 3, "2025-01-02")).toBe("AFR/GEN/003/2025");
+  });
+});
