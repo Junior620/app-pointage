@@ -20,6 +20,8 @@ export type PayslipDoc = {
   net: number;
   employerCost: number;
   lines: PayLine[];
+  /** Copie des paramètres et totaux du calcul (dont la base CNPS plafonnée). */
+  parameters?: { totals?: { cnpsCappedBase?: number } };
   snapshot: {
     employee: {
       firstName: string;

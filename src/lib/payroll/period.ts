@@ -73,11 +73,13 @@ export async function currentContract(db: Db, employeeId: string, start: Date, e
  * sont reportées en éléments variables ; les bulletins définitifs déjà émis ne sont jamais modifiés :
  * un recalcul après réouverture crée une nouvelle version qui les régularise.
  */
-/** Mêmes lignes et mêmes montants (indépendamment de l'ordre des clés JSON en base). */
+/** Mêmes lignes et mêmes montants (seuls les montants comptent, pas l'ordre des clés JSON ni les champs d'affichage). */
 function sameAmounts(stored: unknown, lines: unknown): boolean {
-  const canon = (v: unknown): unknown =>
-    Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, canon(x)])) : v;
-  return JSON.stringify(canon(stored)) === JSON.stringify(canon(JSON.parse(JSON.stringify(lines))));
+  const key = (v: unknown) =>
+    JSON.stringify(
+      (Array.isArray(v) ? v : []).map((l: Record<string, unknown>) => [l.code, l.section, l.base ?? null, l.gain ?? 0, l.deduction ?? 0, l.employer ?? 0])
+    );
+  return key(stored) === key(JSON.parse(JSON.stringify(lines)));
 }
 
 export async function computePeriod(scope: TenantScope, periodId: string) {

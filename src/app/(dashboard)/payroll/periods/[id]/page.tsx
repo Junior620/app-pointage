@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/Toaster";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PayrollGuard } from "@/components/payroll/PayrollGuard";
 import { PeriodStatusBadge } from "@/components/payroll/status";
+import { PayslipTotals } from "@/components/payroll/PayslipTotals";
 import { api, errorMessage } from "@/components/payroll/use-payroll";
 import { downloadPayslips, type PayslipBatch, type PayslipDoc } from "@/lib/payroll/payslip-pdf";
 import { PERIOD_STATUS_LABELS, PERIOD_STATUS_ORDER, fmtMoney, monthLabel } from "@/lib/payroll/labels";
@@ -540,20 +541,7 @@ function PreviewModal({ slip, onClose }: { slip: PayslipDoc; onClose: () => void
             </table>
           </div>
         ))}
-        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-4">
-          <p>
-            Brut <strong className="block tabular-nums">{fmtMoney(slip.gross)}</strong>
-          </p>
-          <p>
-            Imposable <strong className="block tabular-nums">{fmtMoney(slip.taxable)}</strong>
-          </p>
-          <p>
-            Base CNPS <strong className="block tabular-nums">{fmtMoney(slip.cnpsBase)}</strong>
-          </p>
-          <p>
-            Net à payer <strong className="block tabular-nums text-brand-700">{fmtMoney(slip.net)}</strong>
-          </p>
-        </div>
+        <PayslipTotals slip={slip} />
       </div>
     </Modal>
   );

@@ -100,6 +100,8 @@ export type PayLine = {
   note?: string | null;
   /** Gain versé hors du salaire brut (remboursement de frais…). */
   outOfGross?: boolean;
+  /** Gains et avantages : bases auxquelles la ligne est ajoutée (détail des totaux). */
+  counts?: { gross: boolean; taxable: boolean; cnps: boolean };
   accountCode?: string | null;
 };
 
@@ -198,6 +200,7 @@ export function computePayslip(input: PayInput, p: PayrollParams): PayResult {
       employer: 0,
       accountCode: r.accountCode ?? null,
       ...(!r.inGross && r.cashPaid && { outOfGross: true }),
+      counts: { gross: r.inGross, taxable: r.taxable, cnps: r.cnps },
     });
     if (r.inGross) gross += amount;
     if (benefit) {

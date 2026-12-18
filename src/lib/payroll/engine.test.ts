@@ -114,3 +114,22 @@ describe("règles générales", () => {
     expect(r.totals.employerCharges).toBe(sumEmployer);
   });
 });
+
+describe("détail des totaux (clic sur Brut, Imposable, Base CNPS, Net)", () => {
+  const cases = {
+    "bulletin de référence": run(290_270, [item("LOGT", { amount: 180_000 }), item("REPRES", { amount: 160_000 }), item("BONUS", { amount: 100_000 }), item("TRANSP", { amount: 191_204 }), item("AVN_LOGT")]),
+    "absences, heures sup, avance et frais": run(150_000, [item("HS1", { quantity: 8 }), item("AVANCE", { amount: 20_000 }), item("FRAIS", { amount: 15_000 }), item("TRANSP", { amount: 25_000 })], { unpaidDays: 2 }),
+    "au-dessus du plafond CNPS": run(1_500_000, [item("LOGT", { amount: 400_000 }), item("RESP", { amount: 200_000 })]),
+  };
+  for (const [name, r] of Object.entries(cases)) {
+    it(`${name} : chaque détail redonne son total`, async () => {
+      const { breakdown, lineFlags } = await import("./breakdown");
+      const slip = { gross: r.totals.gross, taxable: r.totals.taxable, cnpsBase: r.totals.cnpsBase, net: r.totals.net, lines: r.lines, parameters: { totals: r.totals } };
+      const d = breakdown(slip, (l) => lineFlags(l));
+      expect(d.gross.total).toBe(r.totals.gross);
+      expect(d.taxable.total).toBe(r.totals.taxable);
+      expect(d.cnps.total).toBe(r.totals.cnpsBase);
+      expect(d.net.total).toBe(r.totals.net);
+    });
+  }
+});
