@@ -231,8 +231,8 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
                 <thead className="text-left text-xs text-slate-500">
                   <tr>
                     <th className="py-1.5">Rubrique</th>
-                    <th className="py-1.5 text-right">Montant / taux</th>
-                    <th className="py-1.5">Période</th>
+                    <th className="py-1.5 pr-3 text-right">Montant / taux</th>
+                    <th className="py-1.5 pl-8">Période</th>
                     <th />
                   </tr>
                 </thead>
@@ -245,10 +245,10 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
                           {it.rubric.name} <span className="font-mono text-xs text-slate-400">{it.rubric.code}</span>
                           {it.note && <p className="text-xs text-slate-500">{it.note}</p>}
                         </td>
-                        <td className="py-1.5 text-right tabular-nums">
+                        <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums">
                           {it.rubric.calcMode === "RATE" ? `${it.rate ?? it.rubric.defaultRate ?? 0} %` : it.rubric.calcMode === "HOURS" ? `${it.quantity ?? 0} h` : fmtMoney(it.amount ?? 0)}
                         </td>
-                        <td className="py-1.5 text-xs">
+                        <td className="whitespace-nowrap py-1.5 pl-8 text-xs text-slate-600">
                           {d(it.validFrom)} → {it.validTo ? d(it.validTo) : "…"}
                         </td>
                         <td className="py-1.5 text-right">
