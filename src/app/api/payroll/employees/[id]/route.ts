@@ -9,10 +9,10 @@ import { createAuditLog } from "@/lib/audit";
 export const GET = payrollRoute(async (_req, ctx, { id }) => {
   const { db } = ctx;
   const employee = await employeeWithRight(db, ctx, id, "view");
-  const profile = await db.payrollProfile.findFirst({ where: { employeeId: id }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } });
+  const profile = await db.payrollProfile.findFirst({ where: { employeeId: id } });
   if (!profile) throw new PayrollNotFoundError("Ce salarié n'a pas de dossier paie.");
 
-  const [contracts, items, loans, documents, payslips, managers, rubrics] = await Promise.all([
+  const [contracts, items, loans, documents, payslips, rubrics] = await Promise.all([
     db.payrollContract.findMany({ where: { employeeId: id }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }] }),
     db.payrollEmployeeItem.findMany({ where: { employeeId: id }, include: { rubric: true }, orderBy: [{ validFrom: "desc" }] }),
     db.payrollLoan.findMany({ where: { employeeId: id }, include: { installments: { select: { amount: true, period: { select: { month: true } } } } }, orderBy: { grantedAt: "desc" } }),
@@ -21,11 +21,6 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
       where: { employeeId: id },
       select: { id: true, version: true, status: true, gross: true, net: true, employerCost: true, correctsId: true, finalizedAt: true, period: { select: { id: true, month: true, status: true } } },
       orderBy: [{ period: { month: "desc" } }, { version: "desc" }],
-    }),
-    db.employee.findMany({
-      where: { structure: employee.structure, id: { not: id }, active: true },
-      select: { id: true, firstName: true, lastName: true },
-      orderBy: [{ lastName: "asc" }],
     }),
     db.payrollRubric.findMany({ where: { active: true, kind: { in: ["GAIN", "DEDUCTION", "EMPLOYER", "INFO"] } }, orderBy: [{ sortOrder: "asc" }] }),
   ]);
@@ -37,7 +32,7 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
     take: 100,
   });
   await logPayrollView(ctx.scope, ctx.session.id, "PayrollProfile", profile.id);
-  return json({ employee, profile, contracts, items, loans, documents, payslips, managers, rubrics, history });
+  return json({ employee, profile, contracts, items, loans, documents, payslips, rubrics, history });
 });
 
 export const PATCH = payrollRoute(async (req, ctx, { id }) => {

@@ -20,7 +20,7 @@ export const profileSchema = z.object({
   jobTitle: optStr,
   department: optStr,
   establishment: optStr,
-  managerId: optStr,
+  managerName: optStr,
   category: optStr,
   grade: optStr,
   hireDate: optDate,

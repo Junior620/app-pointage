@@ -33,7 +33,6 @@ type Dossier = {
   loans: { id: string; label: string; principal: number; monthlyInstallment: number; startMonth: string; grantedAt: string; active: boolean; installments: { amount: number; period: { month: string } }[] }[];
   documents: { id: string; type: string; name: string; size: number; createdAt: string }[];
   payslips: { id: string; version: number; status: "DRAFT" | "FINAL" | "SUPERSEDED"; gross: number; net: number; employerCost: number; correctsId: string | null; period: { id: string; month: string; status: PayrollPeriodStatus } }[];
-  managers: { id: string; firstName: string; lastName: string }[];
   rubrics: Rubric[];
   history: { id: string; action: string; entity: string; createdAt: string; actor: { name: string } | null }[];
 };
@@ -116,6 +115,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
     ["Fonction", (p.jobTitle as string) ?? "—"],
     ["Département", (p.department as string) ?? e.service],
     ["Établissement", (p.establishment as string) ?? "—"],
+    ["Supérieur hiérarchique", (p.managerName as string) || "—"],
     ["Catégorie · échelon", [p.category, p.grade].filter(Boolean).join(" · ") || "—"],
     ["Date d'embauche", d(p.hireDate as string)],
     ["N° CNPS", `${(p.cnpsNumber as string) ?? "—"} (${CNPS_STATUS_LABELS[p.cnpsStatus]})`],
@@ -427,7 +427,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
       </Card>
 
       {modal === "structure" && <StructureModal id={id} structure={e.structure} matricule={p.payrollMatricule} me={me} onClose={close} />}
-      {modal === "profile" && <ProfileModal id={id} initial={profileFromApi(p)} managers={data.managers} structure={e.structure} matricule={p.payrollMatricule} me={me} onClose={close} />}
+      {modal === "profile" && <ProfileModal id={id} initial={profileFromApi(p)} structure={e.structure} matricule={p.payrollMatricule} me={me} onClose={close} />}
       {modal === "contract" && <ContractModal id={id} current={current} onClose={close} />}
       {modal === "item" && <ItemModal id={id} rubrics={data.rubrics} onClose={close} />}
       {modal === "loan" && <LoanModal id={id} onClose={close} />}
@@ -523,7 +523,6 @@ function StructureModal({ id, structure: current, matricule, me, onClose }: { id
 function ProfileModal({
   id,
   initial,
-  managers,
   structure: current,
   matricule,
   me,
@@ -531,7 +530,6 @@ function ProfileModal({
 }: {
   id: string;
   initial: ProfileValues;
-  managers: Dossier["managers"];
   structure: string;
   matricule: string;
   me: PayrollMe;
@@ -547,7 +545,7 @@ function ProfileModal({
       onSubmit={() => api(`/api/payroll/employees/${id}`, { method: "PATCH", json: { ...v, structure } }).then(() => undefined)}
     >
       <EmployerField me={me} current={current} value={structure} onChange={setStructure} matricule={matricule} />
-      <ProfileFields v={v} set={(p) => setV({ ...v, ...p })} managers={managers} />
+      <ProfileFields v={v} set={(p) => setV({ ...v, ...p })} />
     </SaveModal>
   );
 }

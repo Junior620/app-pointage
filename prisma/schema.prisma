@@ -723,6 +723,13 @@ model PayrollProfile {
   jobTitle         String?              @map("job_title")
   department       String?
   establishment    String?
+  /**
+   * Supérieur hiérarchique, saisi librement (il peut ne pas être dans l'application).
+   */
+  managerName      String?              @map("manager_name")
+  /**
+   * Ancien lien vers un employé du pointage, remplacé par managerName : n'est plus lu ni écrit.
+   */
   managerId        String?              @map("manager_id")
   manager          Employee?            @relation("PayrollManager", fields: [managerId], references: [id], onDelete: SetNull)
   category         String?

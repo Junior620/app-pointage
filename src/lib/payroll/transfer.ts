@@ -3,11 +3,8 @@ import type { Structure } from "@prisma/client";
 import { createAuditLog } from "@/lib/audit";
 import type { TenantScope } from "@/lib/tenant";
 import { PayrollNotFoundError, PayrollRuleError } from "./access";
-import { monthLabel } from "./labels";
+import { IN_REVIEW, monthLabel } from "./labels";
 import { nextPayrollMatricule } from "./matricule";
-
-/** Paies en cours de validation (VALIDATION_DG : ancienne étape, encore possible sur une paie d'avant sa suppression). */
-const IN_REVIEW = ["CONTROLE_RH", "VERIFICATION_DAF", "VALIDATION_DG"] as const;
 
 /** Les droits sur les deux sociétés sont à vérifier par l'appelant. Renvoie le nouveau matricule paie. */
 export async function changeEmployer(
@@ -24,7 +21,7 @@ export async function changeEmployer(
   if (employee.structure === structure) return profile.payrollMatricule;
 
   const blocking = await db.payslip.findFirst({
-    where: { employeeId, period: { status: { in: [...IN_REVIEW] }, employer: { structure: employee.structure } } },
+    where: { employeeId, period: { status: { in: IN_REVIEW }, employer: { structure: employee.structure } } },
     select: { period: { select: { month: true } } },
   });
   if (blocking) {

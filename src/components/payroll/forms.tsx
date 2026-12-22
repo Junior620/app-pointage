@@ -17,7 +17,7 @@ export type ProfileValues = Record<
   | "jobTitle"
   | "department"
   | "establishment"
-  | "managerId"
+  | "managerName"
   | "category"
   | "grade"
   | "hireDate"
@@ -45,7 +45,7 @@ export const EMPTY_PROFILE: ProfileValues = {
   jobTitle: "",
   department: "",
   establishment: "",
-  managerId: "",
+  managerName: "",
   category: "",
   grade: "",
   hireDate: "",
@@ -131,7 +131,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Dossier individuel (cahier des charges §3.1) : identité, coordonnées, emploi, CNPS, banque, situation. */
-export function ProfileFields({ v, set, managers = [] }: { v: ProfileValues; set: Setter<ProfileValues>; managers?: { id: string; firstName: string; lastName: string }[] }) {
+export function ProfileFields({ v, set }: { v: ProfileValues; set: Setter<ProfileValues> }) {
   return (
     <div className="space-y-5">
       <Section title="Identité">
@@ -152,18 +152,7 @@ export function ProfileFields({ v, set, managers = [] }: { v: ProfileValues; set
         <Text label="Fonction" value={v.jobTitle} onChange={(jobTitle) => set({ jobTitle })} />
         <Text label="Département" value={v.department} onChange={(department) => set({ department })} />
         <Text label="Établissement" value={v.establishment} onChange={(establishment) => set({ establishment })} hint="Siège, bureau, site de production…" />
-        <Field label="Supérieur hiérarchique">
-          {(id) => (
-            <Select id={id} value={v.managerId} onChange={(e) => set({ managerId: e.target.value })}>
-              <option value="">—</option>
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.lastName} {m.firstName}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        <Text label="Supérieur hiérarchique" value={v.managerName} onChange={(managerName) => set({ managerName })} hint="Saisie libre : nom et prénom." />
         <Text label="Catégorie" value={v.category} onChange={(category) => set({ category })} />
         <Text label="Échelon" value={v.grade} onChange={(grade) => set({ grade })} />
         <Text label="Date d'embauche" type="date" value={v.hireDate} onChange={(hireDate) => set({ hireDate })} />

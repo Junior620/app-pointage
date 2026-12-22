@@ -8,7 +8,7 @@ import { holidayKeys, monthBounds, keyOf } from "./months";
 import { monthDayRows, payrollEmployees, summarize } from "./attendance-sheet";
 import { PayrollNotFoundError, PayrollRuleError } from "./access";
 import { SYSTEM_RUBRICS } from "./defaults";
-import { PERIOD_STATUS_LABELS, currentStep } from "./labels";
+import { IN_REVIEW, PERIOD_STATUS_LABELS, currentStep } from "./labels";
 import { excludedEmployees } from "./excluded";
 import type { PayrollAction } from "./rights";
 
@@ -290,6 +290,8 @@ export const TRANSITIONS: Record<string, Transition> = {
   close: { from: ["VALIDEE"], to: "CLOTUREE", right: "close", label: "Clôturer et archiver" },
   rejectRh: { from: ["CONTROLE_RH"], to: "PREPARATION", right: "controlRh", label: "Renvoyer en préparation", needsComment: true },
   rejectDaf: { from: ["VERIFICATION_DAF", "VALIDATION_DG"], to: "PREPARATION", right: "verifyDaf", label: "Renvoyer en préparation", needsComment: true },
+  // Au contrôle RH, la même personne dispose déjà de rejectRh.
+  recall: { from: ["VERIFICATION_DAF", "VALIDATION_DG"], to: "PREPARATION", right: "edit", label: "Reprendre en préparation" },
   reopen: { from: ["VALIDEE", "CLOTUREE"], to: "PREPARATION", right: "reopen", label: "Rouvrir la période", needsComment: true },
 };
 
@@ -336,16 +338,12 @@ export async function applyTransition(scope: TenantScope, period: PayrollPeriod,
 }
 
 /**
- * Supprime le bulletin d'un salarié pour un mois en préparation (toutes ses versions) et le retire de
+ * Supprime le bulletin d'un salarié pour un mois non validé (toutes ses versions) et le retire de
  * cette paie, sinon le calcul suivant le recréerait. Le contenu supprimé reste dans le journal.
  */
 export async function removePayslip(scope: TenantScope, period: PayrollPeriod, employeeId: string, actor: Actor, reason?: string | null) {
   const { db } = scope;
-  if (period.status !== "PREPARATION") {
-    throw new PayrollRuleError(
-      `La paie est « ${PERIOD_STATUS_LABELS[currentStep(period.status)]} » : renvoyez-la en préparation (ou rouvrez-la) avant de supprimer un bulletin.`
-    );
-  }
+  assertAmendable(period);
   const slips = await db.payslip.findMany({ where: { periodId: period.id, employeeId }, include: { employee: { select: { firstName: true, lastName: true } } } });
   if (slips.length === 0) throw new PayrollNotFoundError("Bulletin introuvable.");
   const issued = slips.some((s) => s.status !== "DRAFT");
@@ -360,10 +358,61 @@ export async function removePayslip(scope: TenantScope, period: PayrollPeriod, e
     before: slips,
     after: { periodId: period.id, month: period.month, employeeId, reason: reason?.trim() || null },
   });
-  await appendHistory(db, period, { action: "removePayslip", employeeId, employeeName: `${lastName} ${firstName}`, comment: reason?.trim() || null }, actor);
+  const current = await backToPreparation(scope, period, actor, "Suppression d'un bulletin");
+  await appendHistory(db, current, { action: "removePayslip", employeeId, employeeName: `${lastName} ${firstName}`, comment: reason?.trim() || null }, actor);
   await db.payslip.deleteMany({ where: { periodId: period.id, employeeId } });
   // Recréés par le calcul ; une échéance de prêt laissée ici compterait comme remboursée.
   await db.payrollVariable.deleteMany({ where: { periodId: period.id, employeeId, source: { in: ["LOAN", "ATTENDANCE"] } } });
+}
+
+/** Un bulletin se modifie ou se supprime tant que la paie n'est pas validée. */
+function assertAmendable(period: PayrollPeriod) {
+  if (period.status === "PREPARATION" || IN_REVIEW.includes(period.status)) return;
+  throw new PayrollRuleError(`La paie est « ${PERIOD_STATUS_LABELS[currentStep(period.status)]} » : rouvrez-la avec un motif avant de toucher à un bulletin.`);
+}
+
+/** Ce que la RH ou la DAF avait contrôlé change : la paie repart de la préparation et refait le circuit. */
+async function backToPreparation(scope: TenantScope, period: PayrollPeriod, actor: Actor, comment: string): Promise<PayrollPeriod> {
+  if (period.status === "PREPARATION") return period;
+  return applyTransition(scope, period, period.status === "CONTROLE_RH" ? "rejectRh" : "recall", actor, comment);
+}
+
+export type AmendedVariable = { rubricId: string; amount?: number | null; rate?: number | null; quantity?: number | null; note?: string | null };
+
+/** Remplace les éléments du mois saisis à la main pour un salarié, puis recalcule la paie. */
+export async function amendPayslip(scope: TenantScope, period: PayrollPeriod, employeeId: string, variables: AmendedVariable[], actor: Actor) {
+  const { db, organizationId } = scope;
+  assertAmendable(period);
+  const rubrics = await db.payrollRubric.findMany({ where: { id: { in: variables.map((v) => v.rubricId) } }, select: { id: true } });
+  if (variables.some((v) => !rubrics.some((r) => r.id === v.rubricId))) throw new PayrollNotFoundError("Rubrique introuvable.");
+  if (variables.some((v) => v.amount == null && v.rate == null && v.quantity == null)) throw new PayrollRuleError("Indiquez un montant, un taux ou un nombre d'heures.");
+
+  await backToPreparation(scope, period, actor, "Modification d'un bulletin");
+  const where = { periodId: period.id, employeeId, source: "MANUAL" as const };
+  const before = await db.payrollVariable.findMany({ where });
+  await db.payrollVariable.deleteMany({ where });
+  for (const v of variables) {
+    await db.payrollVariable.create({
+      data: { organizationId, periodId: period.id, employeeId, rubricId: v.rubricId, amount: v.amount ?? null, rate: v.rate ?? null, quantity: v.quantity ?? null, note: v.note?.trim() || null, createdById: actor.id },
+    });
+  }
+  await createAuditLog(scope, { actorId: actor.id, action: "PAYROLL_AMEND_PAYSLIP", entity: "PayrollPeriod", entityId: period.id, before, after: { employeeId, variables } });
+  return computePeriod(scope, period.id);
+}
+
+/** Supprime une paie entamée mais jamais validée : bulletins provisoires et éléments du mois compris. */
+export async function deletePeriod(scope: TenantScope, period: PayrollPeriod, actor: Actor) {
+  const { db } = scope;
+  assertAmendable(period);
+  const payslips = await db.payslip.findMany({ where: { periodId: period.id } });
+  if (payslips.some((s) => s.status !== "DRAFT")) {
+    throw new PayrollRuleError("Cette paie contient des bulletins déjà validés : elle ne peut pas être supprimée en bloc. Supprimez les bulletins un par un, avec un motif.");
+  }
+  const variables = await db.payrollVariable.findMany({ where: { periodId: period.id } });
+  await createAuditLog(scope, { actorId: actor.id, action: "PAYROLL_DELETE_PERIOD", entity: "PayrollPeriod", entityId: period.id, before: { period, payslips, variables } });
+  await db.payslip.deleteMany({ where: { periodId: period.id } });
+  await db.payrollVariable.deleteMany({ where: { periodId: period.id } });
+  await db.payrollPeriod.delete({ where: { id: period.id } });
 }
 
 /** Remet dans la paie du mois un salarié dont le bulletin avait été supprimé (à recalculer ensuite). */

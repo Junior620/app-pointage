@@ -2,10 +2,11 @@ import { z } from "zod";
 import { payrollRoute, json, periodWithRight } from "@/lib/payroll/api";
 import { assertCan } from "@/lib/payroll/access";
 import { can } from "@/lib/payroll/rights";
-import { applyTransition, computePeriod, restoreEmployee, TRANSITIONS, type TransitionKey } from "@/lib/payroll/period";
+import { applyTransition, computePeriod, deletePeriod, restoreEmployee, TRANSITIONS, type TransitionKey } from "@/lib/payroll/period";
 import { excludedEmployees } from "@/lib/payroll/excluded";
 import { latestPerEmployee } from "@/lib/payroll/payslips";
 import { payrollEmployees } from "@/lib/payroll/attendance-sheet";
+import { IN_REVIEW } from "@/lib/payroll/labels";
 import { createAuditLog } from "@/lib/audit";
 
 /** Détail d'un mois de paie : bulletins, éléments variables, étapes et actions possibles. */
@@ -66,6 +67,8 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
     excluded: [...excludedEmployees(period.history)].map(([employeeId, name]) => ({ id: employeeId, name })),
     actions,
     canEdit: can(ctx.access, structure, "edit") && period.status === "PREPARATION",
+    // Tant que rien n'est validé, la RH peut modifier ou supprimer, même une paie déjà envoyée au contrôle.
+    canAmend: can(ctx.access, structure, "edit") && (period.status === "PREPARATION" || IN_REVIEW.includes(period.status)),
     unvalidatedParameters: unvalidated,
   });
 });
@@ -99,4 +102,11 @@ export const POST = payrollRoute(async (req, ctx, { id }) => {
   assertCan(ctx.access, period.employer.structure, t.right);
   const updated = await applyTransition(ctx.scope, period, action as TransitionKey, { id: ctx.session.id, name: ctx.session.name }, comment);
   return json({ data: updated });
+});
+
+/** Supprime une paie entamée mais jamais validée. */
+export const DELETE = payrollRoute(async (_req, ctx, { id }) => {
+  const period = await periodWithRight(ctx.db, ctx, id, "edit");
+  await deletePeriod(ctx.scope, period, { id: ctx.session.id, name: ctx.session.name });
+  return json({ ok: true });
 });

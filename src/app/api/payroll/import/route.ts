@@ -142,6 +142,7 @@ export const POST = payrollRoute(async (req, ctx) => {
           jobTitle: data.jobTitle || null,
           department: data.department || null,
           establishment: data.establishment || null,
+          managerName: data.managerName || null,
           category: data.category || null,
           grade: data.grade || null,
           hireDate: d("hireDate"),
