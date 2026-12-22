@@ -179,6 +179,7 @@ export const DEFAULT_RUBRICS: RubricSeed[] = [
   g("SUJET", "Prime de sujétion", 59),
   g("PANIER", "Prime de panier", 67, { taxable: false, cnps: false, notes: "Traitée comme un remboursement de frais (non imposable, hors CNPS) : à confirmer par la DAF, surtout au-delà d'un montant raisonnable." }),
   g("OUTIL", "Prime d'outillage", 68, { taxable: false, cnps: false, notes: "Traitée comme un remboursement de frais (non imposable, hors CNPS) : à confirmer par la DAF." }),
+  g("SALIS", "Indemnité de salissure", 69, { taxable: false, cnps: false, notes: "Traitée comme un remboursement de frais (non imposable, hors CNPS) : à confirmer par la DAF." }),
   g("LOGT", "Indemnité de logement", 60, { taxable: false, cnps: false, notes: "Part imposable : rubrique AVN_LOGT" }),
   g("REPRES", "Indemnité de représentation", 62, { taxable: false, cnps: false }),
   g("TRANSP", "Indemnité de transport", 64, { taxable: false, cnps: false }),
