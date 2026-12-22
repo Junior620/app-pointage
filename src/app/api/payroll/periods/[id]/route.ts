@@ -2,7 +2,8 @@ import { z } from "zod";
 import { payrollRoute, json, periodWithRight } from "@/lib/payroll/api";
 import { assertCan } from "@/lib/payroll/access";
 import { can } from "@/lib/payroll/rights";
-import { applyTransition, computePeriod, TRANSITIONS, type TransitionKey } from "@/lib/payroll/period";
+import { applyTransition, computePeriod, restoreEmployee, TRANSITIONS, type TransitionKey } from "@/lib/payroll/period";
+import { excludedEmployees } from "@/lib/payroll/excluded";
 import { latestPerEmployee } from "@/lib/payroll/payslips";
 import { payrollEmployees } from "@/lib/payroll/attendance-sheet";
 import { createAuditLog } from "@/lib/audit";
@@ -62,17 +63,18 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
     variables,
     employees: employees.map((e) => ({ id: e.id, name: `${e.lastName} ${e.firstName}`, payrollMatricule: e.payrollProfile?.payrollMatricule })),
     rubrics,
+    excluded: [...excludedEmployees(period.history)].map(([employeeId, name]) => ({ id: employeeId, name })),
     actions,
     canEdit: can(ctx.access, structure, "edit") && period.status === "PREPARATION",
     unvalidatedParameters: unvalidated,
   });
 });
 
-const actionSchema = z.object({ action: z.string(), comment: z.string().max(1000).nullish() });
+const actionSchema = z.object({ action: z.string(), comment: z.string().max(1000).nullish(), employeeId: z.string().optional() });
 
 /** Date de paiement, calcul (« compute ») ou passage d'étape du circuit de validation. */
 export const POST = payrollRoute(async (req, ctx, { id }) => {
-  const { action, comment } = actionSchema.parse(await req.json());
+  const { action, comment, employeeId } = actionSchema.parse(await req.json());
   const period = await periodWithRight(ctx.db, ctx, id, "view");
   if (action === "paymentDate") {
     assertCan(ctx.access, period.employer.structure, "edit");
@@ -80,6 +82,11 @@ export const POST = payrollRoute(async (req, ctx, { id }) => {
     if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return json({ error: "Date invalide" }, 400);
     const updated = await ctx.db.payrollPeriod.update({ where: { id }, data: { paymentDate: value ? new Date(`${value}T00:00:00.000Z`) : null } });
     return json({ data: updated });
+  }
+  if (action === "restore") {
+    assertCan(ctx.access, period.employer.structure, "edit");
+    await restoreEmployee(ctx.scope, period, employeeId ?? "", { id: ctx.session.id, name: ctx.session.name });
+    return json({ ok: true });
   }
   if (action === "compute") {
     assertCan(ctx.access, period.employer.structure, "edit");

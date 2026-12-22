@@ -1,7 +1,7 @@
 import { payrollRoute, json } from "@/lib/payroll/api";
 import { structuresWith } from "@/lib/payroll/rights";
 import { latestPerEmployee } from "@/lib/payroll/payslips";
-import { currentMonthKey, shiftMonth } from "@/lib/payroll/labels";
+import { currentMonthKey, currentStep, shiftMonth } from "@/lib/payroll/labels";
 import { keyOf, utcDay } from "@/lib/payroll/months";
 import { todayDate } from "@/lib/utils";
 
@@ -85,7 +85,7 @@ export const GET = payrollRoute(async (_req, ctx) => {
     };
   });
   const statusCount: Record<string, number> = {};
-  for (const p of periods) statusCount[p.status] = (statusCount[p.status] ?? 0) + 1;
+  for (const p of periods) statusCount[currentStep(p.status)] = (statusCount[currentStep(p.status)] ?? 0) + 1;
 
   const alerts = [
     ...contracts.flatMap((c) => {

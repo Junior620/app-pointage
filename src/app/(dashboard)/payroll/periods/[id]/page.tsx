@@ -19,7 +19,7 @@ import { PeriodStatusBadge } from "@/components/payroll/status";
 import { PayslipTotals } from "@/components/payroll/PayslipTotals";
 import { api, errorMessage } from "@/components/payroll/use-payroll";
 import { downloadPayslips, type PayslipBatch, type PayslipDoc } from "@/lib/payroll/payslip-pdf";
-import { PERIOD_STATUS_LABELS, PERIOD_STATUS_ORDER, fmtMoney, monthLabel } from "@/lib/payroll/labels";
+import { PERIOD_STATUS_LABELS, PERIOD_STATUS_ORDER, currentStep, fmtMoney, monthLabel } from "@/lib/payroll/labels";
 import type { PayLine } from "@/lib/payroll/engine";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +42,7 @@ type Slip = {
 };
 type Variable = { id: string; employeeId: string; amount: number | null; rate: number | null; quantity: number | null; source: "MANUAL" | "ATTENDANCE" | "LOAN"; note: string | null; rubric: { code: string; name: string; kind: string; calcMode: string }; employee: { firstName: string; lastName: string } };
 type Rubric = { id: string; code: string; name: string; kind: string; calcMode: "AMOUNT" | "RATE" | "HOURS"; defaultRate: number | null };
-type HistoryEntry = { status: PayrollPeriodStatus; action: string; byName: string; at: string; comment?: string | null };
+type HistoryEntry = { status: PayrollPeriodStatus; action: string; byName: string; at: string; comment?: string | null; employeeName?: string };
 type Detail = {
   period: { id: string; month: string; status: PayrollPeriodStatus; paymentDate: string | null; computedAt: string | null; history: HistoryEntry[] | null; employer: { structure: string; legalName: string } };
   payslips: Slip[];
@@ -50,6 +50,7 @@ type Detail = {
   variables: Variable[];
   employees: { id: string; name: string; payrollMatricule?: string }[];
   rubrics: Rubric[];
+  excluded: { id: string; name: string }[];
   actions: { key: string; label: string; needsComment: boolean; back: boolean }[];
   canEdit: boolean;
   unvalidatedParameters: number;
@@ -70,6 +71,7 @@ function Content({ id }: { id: string }) {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [action, setAction] = useState<Detail["actions"][number] | null>(null);
   const [addVar, setAddVar] = useState(false);
+  const [toDelete, setToDelete] = useState<Slip | null>(null);
   const [preview, setPreview] = useState<PayslipDoc | null>(null);
 
   const load = useCallback(() => {
@@ -99,7 +101,7 @@ function Content({ id }: { id: string }) {
 
   const runAction = async (a: Detail["actions"][number], comment?: string) => {
     if (!a.needsComment) {
-      const ok = await confirm({ title: `${a.label} ?`, message: a.key === "validateDg" ? "Les bulletins deviennent définitifs." : a.key === "close" ? "La période ne pourra plus être modifiée (régularisation seulement, après réouverture justifiée)." : undefined, confirmLabel: a.label });
+      const ok = await confirm({ title: `${a.label} ?`, message: a.key === "verifyDaf" ? "Les bulletins deviennent définitifs." : a.key === "close" ? "La période ne pourra plus être modifiée (régularisation seulement, après réouverture justifiée)." : undefined, confirmLabel: a.label });
       if (!ok) return;
     }
     setBusy(true);
@@ -154,6 +156,29 @@ function Content({ id }: { id: string }) {
       toast.error(errorMessage(e));
     }
   };
+  const deleteSlip = async (s: Slip, reason: string) => {
+    setBusy(true);
+    try {
+      await api(`/api/payroll/payslips/${s.id}`, { method: "DELETE", json: { reason: reason || null } });
+      toast.success("Bulletin supprimé.");
+      setToDelete(null);
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (employeeId: string) => {
+    setBusy(true);
+    try {
+      await api(`/api/payroll/periods/${id}`, { method: "POST", json: { action: "restore", employeeId } });
+      await compute();
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setBusy(false);
+    }
+  };
   const deleteVar = async (v: Variable) => {
     if (!(await confirm({ title: "Supprimer cet élément ?", tone: "danger", confirmLabel: "Supprimer" }))) return;
     try {
@@ -165,7 +190,7 @@ function Content({ id }: { id: string }) {
   };
 
   const sum = (k: keyof Pick<Slip, "gross" | "employeeDeductions" | "net" | "employerCharges" | "employerCost">) => data.payslips.reduce((a, s) => a + s[k], 0);
-  const stepIndex = PERIOD_STATUS_ORDER.indexOf(p.status);
+  const stepIndex = PERIOD_STATUS_ORDER.indexOf(currentStep(p.status));
   const forward = data.actions.filter((a) => !a.back);
   const back = data.actions.filter((a) => a.back);
   const draft = data.payslips.some((s) => s.status === "DRAFT");
@@ -224,7 +249,7 @@ function Content({ id }: { id: string }) {
 
       <Card>
         <CardBody className="space-y-4">
-          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {PERIOD_STATUS_ORDER.map((s, i) => (
               <li key={s} className={cn("rounded-xl border px-3 py-2 text-xs", i < stepIndex ? "border-emerald-200 bg-emerald-50 text-emerald-800" : i === stepIndex ? "border-brand-400 bg-brand-50 font-semibold text-brand-800" : "border-slate-200 text-slate-400")}>
                 <span className="mr-1 tabular-nums">{i + 1}.</span>
@@ -256,7 +281,13 @@ function Content({ id }: { id: string }) {
                 {[...p.history!].reverse().map((h, i) => (
                   <li key={i} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-1">
                     <span>
-                      → <strong>{PERIOD_STATUS_LABELS[h.status]}</strong>
+                      {h.action === "removePayslip" ? (
+                        <>Bulletin supprimé : <strong>{h.employeeName}</strong></>
+                      ) : h.action === "restoreEmployee" ? (
+                        <>Remis dans la paie : <strong>{h.employeeName}</strong></>
+                      ) : (
+                        <>→ <strong>{PERIOD_STATUS_LABELS[h.status]}</strong></>
+                      )}
                       {h.comment && <span className="text-slate-600"> · « {h.comment} »</span>}
                     </span>
                     <span className="text-xs text-slate-500">
@@ -289,7 +320,13 @@ function Content({ id }: { id: string }) {
       </div>
 
       <Card className="overflow-hidden">
-        <CardHeader title={`Bulletins (${data.payslips.length})`} description={draft ? "Bulletins provisoires : ils deviennent définitifs à la validation DG." : undefined} />
+        <CardHeader title={`Bulletins (${data.payslips.length})`} description={
+            data.canEdit
+              ? draft
+                ? "Bulletins provisoires : ils deviennent définitifs à la validation DAF."
+                : undefined
+              : "Pour supprimer un bulletin, renvoyez d'abord la paie en préparation (ou rouvrez-la)."
+          } />
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
@@ -337,6 +374,11 @@ function Content({ id }: { id: string }) {
                       <Button size="icon-sm" variant="ghost" onClick={() => downloadOne(s)} aria-label="Bulletin PDF">
                         <Download className="h-4 w-4" />
                       </Button>
+                      {data.canEdit && (
+                        <Button size="icon-sm" variant="ghost" onClick={() => setToDelete(s)} aria-label="Supprimer le bulletin" title="Supprimer le bulletin">
+                          <Trash2 className="h-4 w-4 text-red-600" />
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -344,6 +386,23 @@ function Content({ id }: { id: string }) {
             </tbody>
           </table>
         </div>
+        {data.excluded.length > 0 && (
+          <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            <p className="font-medium text-slate-700">Retirés de cette paie (bulletin supprimé)</p>
+            <ul className="mt-1 flex flex-wrap gap-2">
+              {data.excluded.map((x) => (
+                <li key={x.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white py-1 pl-3 pr-1">
+                  {x.name}
+                  {data.canEdit && (
+                    <Button size="sm" variant="ghost" onClick={() => restore(x.id)} disabled={busy}>
+                      <RotateCcw className="h-3.5 w-3.5" /> Remettre
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Card>
 
       <Card>
@@ -404,6 +463,16 @@ function Content({ id }: { id: string }) {
       )}
 
       {action && <CommentModal action={action} busy={busy} onClose={() => setAction(null)} onConfirm={(c) => runAction(action, c)} />}
+      {toDelete && (
+        <DeleteSlipModal
+          slip={toDelete}
+          month={p.month}
+          issued={toDelete.status !== "DRAFT" || !!toDelete.correctsId}
+          busy={busy}
+          onClose={() => setToDelete(null)}
+          onConfirm={(reason) => deleteSlip(toDelete, reason)}
+        />
+      )}
       {addVar && <VariableModal periodId={id} employees={data.employees} rubrics={data.rubrics} onClose={(r) => (setAddVar(false), r && load())} />}
       {preview && <PreviewModal slip={preview} onClose={() => setPreview(null)} />}
     </div>
@@ -433,6 +502,44 @@ function CommentModal({ action, busy, onClose, onConfirm }: { action: { key: str
       <Field label="Motif" required hint="Obligatoire (5 caractères au moins).">
         {(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1000} />}
       </Field>
+    </Modal>
+  );
+}
+
+function DeleteSlipModal({ slip, month, issued, busy, onClose, onConfirm }: { slip: Slip; month: string; issued: boolean; busy: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
+  const [reason, setReason] = useState("");
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Supprimer ce bulletin ?"
+      description={`${slip.employee.lastName} ${slip.employee.firstName} · ${monthLabel(month)}`}
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button variant="danger" disabled={busy || (issued && reason.trim().length < 5)} onClick={() => onConfirm(reason.trim())}>
+            <Trash2 className="h-4 w-4" /> Supprimer
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4 text-sm text-slate-600">
+        <p>
+          Le salarié est retiré de la paie de ce mois : un nouveau calcul ne recréera pas son bulletin. Vous pourrez l&apos;y remettre tant que la paie est en préparation. Son dossier, son
+          contrat et ses présences ne changent pas.
+        </p>
+        {issued && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-amber-200">
+            Ce bulletin a déjà été validé, et peut-être remis au salarié. Toutes ses versions seront supprimées ; une copie reste dans le journal.
+          </p>
+        )}
+        <Field label="Motif" required={issued} hint={issued ? "Obligatoire (5 caractères au moins)." : "Facultatif."}>
+          {(id) => <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />}
+        </Field>
+      </div>
     </Modal>
   );
 }

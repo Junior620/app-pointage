@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, FileText, Paperclip, Pencil, Plus, Trash2 } from "lucide-react";
+import { Building2, ArrowLeft, Download, FileText, Paperclip, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Structure } from "@prisma/client";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
@@ -21,6 +21,7 @@ import { ContractFields, EMPTY_CONTRACT, ProfileFields, contractPayload, profile
 import { downloadPayslips, type PayslipBatch } from "@/lib/payroll/payslip-pdf";
 import { CNPS_STATUS_LABELS, CONTRACT_TYPE_LABELS, PAYMENT_METHOD_LABELS, SITUATION_LABELS, fmtMoney, monthLabel } from "@/lib/payroll/labels";
 import { can } from "@/lib/payroll/rights";
+import { structureBrand } from "@/lib/brand";
 import type { PayrollPeriodStatus } from "@prisma/client";
 
 type Rubric = { id: string; code: string; name: string; kind: string; calcMode: "AMOUNT" | "RATE" | "HOURS"; frequency: string; defaultRate: number | null; defaultAmount: number | null };
@@ -57,7 +58,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [data, setData] = useState<Dossier | null>(null);
-  const [modal, setModal] = useState<null | "profile" | "contract" | "item" | "loan" | "document">(null);
+  const [modal, setModal] = useState<null | "profile" | "structure" | "contract" | "item" | "loan" | "document">(null);
 
   const load = useCallback(() => {
     api<Dossier>(`/api/payroll/employees/${id}`)
@@ -143,9 +144,14 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
         }
         actions={
           editable && (
-            <Button variant="secondary" onClick={() => setModal("profile")}>
-              <Pencil className="h-4 w-4" /> Modifier le dossier
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => setModal("structure")}>
+                <Building2 className="h-4 w-4" /> Changer de société
+              </Button>
+              <Button variant="secondary" onClick={() => setModal("profile")}>
+                <Pencil className="h-4 w-4" /> Modifier le dossier
+              </Button>
+            </>
           )
         }
       />
@@ -356,7 +362,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
       </div>
 
       <Card>
-        <CardHeader title="Bulletins" description="Bulletins validés et régularisations. Les bulletins provisoires portent la mention PROVISOIRE." />
+        <CardHeader title="Bulletins" description="Bulletins validés et régularisations." />
         <CardBody>
           {data.payslips.length === 0 ? (
             <p className="text-sm text-slate-500">Aucun bulletin.</p>
@@ -420,6 +426,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
         </CardBody>
       </Card>
 
+      {modal === "structure" && <StructureModal id={id} structure={e.structure} matricule={p.payrollMatricule} me={me} onClose={close} />}
       {modal === "profile" && <ProfileModal id={id} initial={profileFromApi(p)} managers={data.managers} structure={e.structure} matricule={p.payrollMatricule} me={me} onClose={close} />}
       {modal === "contract" && <ContractModal id={id} current={current} onClose={close} />}
       {modal === "item" && <ItemModal id={id} rubrics={data.rubrics} onClose={close} />}
@@ -473,6 +480,46 @@ function SaveModal({ title, description, onClose, onSubmit, children, size = "lg
   );
 }
 
+/** Société du salarié. Celles où l'utilisateur ne peut pas modifier les dossiers sont affichées mais bloquées. */
+function EmployerField({ me, current, value, onChange, matricule }: { me: PayrollMe; current: string; value: string; onChange: (v: string) => void; matricule: string }) {
+  const name = (s: string) => me.employers.find((x) => x.structure === s)?.legalName ?? structureBrand(s)?.name ?? s;
+  const blocked = me.structures.filter((s) => s !== current && !can(me.access, s, "edit"));
+  return (
+    <div className="space-y-2">
+      <Field
+        label="Société (employeur)"
+        hint={blocked.length ? `Pour passer un salarié chez ${blocked.map(name).join(", ")}, il vous faut un profil gestionnaire ou administrateur fonctionnel dans cette société (Paie › Accès paie).` : undefined}
+      >
+        {(fid) => (
+          <Select id={fid} value={value} onChange={(ev) => onChange(ev.target.value)}>
+            {me.structures.map((s) => (
+              <option key={s} value={s} disabled={blocked.includes(s)}>
+                {name(s)}
+                {blocked.includes(s) ? " (accès paie requis)" : ""}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {value !== current && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
+          Le salarié passera chez {name(value)} : nouveau matricule dans sa série (l&apos;actuel, {matricule}, reste dans l&apos;historique), rattachement à cette société aussi pour le
+          pointage. Ses bulletins validés restent dans l&apos;ancienne société ; un bulletin provisoire d&apos;un mois encore en préparation y est supprimé.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function StructureModal({ id, structure: current, matricule, me, onClose }: { id: string; structure: string; matricule: string; me: PayrollMe; onClose: (r?: boolean) => void }) {
+  const [structure, setStructure] = useState<string>(current);
+  return (
+    <SaveModal title="Changer de société" onClose={onClose} onSubmit={() => api(`/api/payroll/employees/${id}/structure`, { method: "POST", json: { structure } }).then(() => undefined)}>
+      <EmployerField me={me} current={current} value={structure} onChange={setStructure} matricule={matricule} />
+    </SaveModal>
+  );
+}
+
 function ProfileModal({
   id,
   initial,
@@ -492,10 +539,6 @@ function ProfileModal({
 }) {
   const [v, setV] = useState(initial);
   const [structure, setStructure] = useState<string>(current);
-  // Sociétés où l'utilisateur peut modifier les dossiers (la société actuelle reste dans la liste).
-  const employers = me.employers.filter((x) => x.structure === current || can(me.access, x.structure, "edit"));
-  const target = employers.find((x) => x.structure === structure);
-  const moving = structure !== current;
   return (
     <SaveModal
       title="Modifier le dossier"
@@ -503,26 +546,7 @@ function ProfileModal({
       onClose={onClose}
       onSubmit={() => api(`/api/payroll/employees/${id}`, { method: "PATCH", json: { ...v, structure } }).then(() => undefined)}
     >
-      <div className="space-y-2">
-        <Field label="Société (employeur)">
-          {(fid) => (
-            <Select id={fid} value={structure} onChange={(ev) => setStructure(ev.target.value)}>
-              {employers.map((x) => (
-                <option key={x.structure} value={x.structure}>
-                  {x.legalName}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        {moving && (
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
-            Le salarié passera chez {target?.legalName ?? structure} : nouveau matricule dans sa série (l&apos;actuel, {matricule}, reste dans l&apos;historique), rattachement à
-            cette société aussi pour le pointage. Ses bulletins validés restent dans l&apos;ancienne société ; un bulletin provisoire d&apos;un mois encore en préparation y est
-            supprimé.
-          </p>
-        )}
-      </div>
+      <EmployerField me={me} current={current} value={structure} onChange={setStructure} matricule={matricule} />
       <ProfileFields v={v} set={(p) => setV({ ...v, ...p })} managers={managers} />
     </SaveModal>
   );
