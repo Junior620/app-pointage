@@ -166,7 +166,7 @@ export async function exportReportPdf(report: Report, by: GroupBy, title: string
     structures: report.structures,
     subtitle: [`${periodLabel(report)} · ${report.rows.length} bulletin(s) · par ${GROUP_LABELS[by].toLowerCase()} · généré le ${generatedAtLabel()}`],
   });
-  if (provisional) y = addPdfNotice(doc, "Contient des bulletins provisoires (paies non encore validées par la DG).", y);
+  if (provisional) y = addPdfNotice(doc, "Contient des bulletins provisoires (paies non encore validées).", y);
   const m = (n: number) => fmtMoney(n);
   const tables: { title: string; head: string[]; row: (a: Agg) => string[] }[] = [
     {

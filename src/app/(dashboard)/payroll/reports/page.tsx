@@ -165,7 +165,7 @@ function Content({ me }: { me: PayrollMe }) {
         <Skeleton className="h-64 w-full" />
       ) : report.rows.length === 0 ? (
         <Card>
-          <EmptyState title="Aucun bulletin sur cette période" description={f.provisoires ? "Aucune paie calculée." : "Aucune paie validée par la DG. Affichez les provisoires pour voir les paies en cours."} />
+          <EmptyState title="Aucun bulletin sur cette période" description={f.provisoires ? "Aucune paie calculée." : "Aucune paie validée. Affichez les provisoires pour voir les paies en cours."} />
         </Card>
       ) : (
         <Card className="overflow-hidden">

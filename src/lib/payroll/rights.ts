@@ -8,8 +8,7 @@ export type PayrollAction =
   | "edit" // dossiers salariés, présences, variables, calcul
   | "settings" // rubriques, paramètres légaux, fiche employeur
   | "controlRh" // contrôle RH → vérification DAF
-  | "verifyDaf" // vérification DAF → validation DG
-  | "validateDg" // validation DG → validée
+  | "verifyDaf" // vérification DAF → validée
   | "close" // clôture et archivage
   | "reopen"; // réouverture d'une période validée ou clôturée
 
@@ -19,7 +18,6 @@ const RIGHTS: Record<PayrollAction, PayrollRole[]> = {
   settings: ["ADMIN_FONCTIONNEL"],
   controlRh: ["GESTIONNAIRE", "ADMIN_FONCTIONNEL"],
   verifyDaf: ["DAF"],
-  validateDg: ["DG"],
   close: ["GESTIONNAIRE", "ADMIN_FONCTIONNEL", "DAF"],
   reopen: ["ADMIN_FONCTIONNEL", "DG"],
 };

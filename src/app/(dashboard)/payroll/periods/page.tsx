@@ -68,7 +68,7 @@ function Content({ me }: { me: PayrollMe }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Paie du mois" description="Un mois de paie par société : calcul des bulletins, éléments variables, puis circuit Contrôle RH → DAF → DG → clôture." />
+      <PageHeader title="Paie du mois" description="Un mois de paie par société : calcul des bulletins, éléments variables, puis circuit Contrôle RH → validation DAF → clôture." />
 
       {editable.length > 0 && (
         <Card className="flex flex-wrap items-end gap-3 p-4">

@@ -18,8 +18,8 @@ type User = { id: string; name: string; email: string; role: string; payrollAcce
 const ROLE_HELP: Record<PayrollRole, string> = {
   GESTIONNAIRE: "Saisit dossiers, présences et variables ; calcule ; contrôle RH ; clôture.",
   ADMIN_FONCTIONNEL: "Comme la gestionnaire, plus les paramètres (rubriques, taux, employeur) et la réouverture.",
-  DAF: "Vérifie la paie, valide les taux ; clôture.",
-  DG: "Valide la paie ; peut la rouvrir avec un motif ; voit les états consolidés.",
+  DAF: "Vérifie et valide la paie, valide les taux ; clôture.",
+  DG: "Consulte la paie et les états consolidés ; peut rouvrir une paie avec un motif.",
   LECTURE: "Consulte sans rien modifier.",
 };
 

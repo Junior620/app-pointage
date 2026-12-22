@@ -257,7 +257,7 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
     doc.text([emp.signatoryName, emp.signatoryTitle ?? ""].filter(Boolean).join(", "), L + W, y + 4, { align: "right" });
   }
 
-  // Mentions : version, régularisation, statut provisoire.
+  // Mentions : version, régularisation.
   doc.setFontSize(6.8);
   doc.setTextColor(...PDF_COLORS.muted);
   doc.setFont("helvetica", "normal");
@@ -268,16 +268,6 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
   doc.text(notes.join(" "), L, 284);
   doc.setDrawColor(40);
   doc.rect(10, 10, 190, 278);
-
-  if (p.status === "DRAFT") {
-    doc.setTextColor(220, 38, 38);
-    doc.setFontSize(46);
-    doc.setFont("helvetica", "bold");
-    const gs = (doc as unknown as { GState?: new (o: { opacity: number }) => unknown }).GState;
-    if (gs) (doc as unknown as { setGState: (s: unknown) => void }).setGState(new gs({ opacity: 0.12 }));
-    doc.text("PROVISOIRE", 105, 170, { align: "center", angle: 30 });
-    if (gs) (doc as unknown as { setGState: (s: unknown) => void }).setGState(new gs({ opacity: 1 }));
-  }
   doc.setTextColor(...PDF_COLORS.ink);
 }
 

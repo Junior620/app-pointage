@@ -26,11 +26,18 @@ export const PERIOD_STATUS_LABELS: Record<PayrollPeriodStatus, string> = {
   CLOTUREE: "Clôturée",
 };
 
+/**
+ * L'étape « validation DG » n'existe plus : une paie qui y attendait encore revient à la vérification
+ * DAF. Le libellé reste pour l'historique du circuit.
+ */
+export function currentStep(status: PayrollPeriodStatus): PayrollPeriodStatus {
+  return status === "VALIDATION_DG" ? "VERIFICATION_DAF" : status;
+}
+
 export const PERIOD_STATUS_ORDER: PayrollPeriodStatus[] = [
   "PREPARATION",
   "CONTROLE_RH",
   "VERIFICATION_DAF",
-  "VALIDATION_DG",
   "VALIDEE",
   "CLOTUREE",
 ];

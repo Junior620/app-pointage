@@ -1,6 +1,6 @@
 import type { PayrollPeriodStatus } from "@prisma/client";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { PERIOD_STATUS_LABELS } from "@/lib/payroll/labels";
+import { PERIOD_STATUS_LABELS, currentStep } from "@/lib/payroll/labels";
 
 export const PERIOD_STATUS_TONE: Record<PayrollPeriodStatus, BadgeTone> = {
   PREPARATION: "neutral",
@@ -12,9 +12,10 @@ export const PERIOD_STATUS_TONE: Record<PayrollPeriodStatus, BadgeTone> = {
 };
 
 export function PeriodStatusBadge({ status }: { status: PayrollPeriodStatus }) {
+  const step = currentStep(status);
   return (
-    <Badge tone={PERIOD_STATUS_TONE[status]} dot>
-      {PERIOD_STATUS_LABELS[status]}
+    <Badge tone={PERIOD_STATUS_TONE[step]} dot>
+      {PERIOD_STATUS_LABELS[step]}
     </Badge>
   );
 }

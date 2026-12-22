@@ -387,6 +387,7 @@ Compteurs « à traiter » (heures sup, autorisations et missions en attente) : 
 | 2026-10-29 | §14 | Menu WhatsApp des stagiaires sans les entrées heures sup (6 et 8), réponse explicative s'ils les demandent. |
 | 2026-11-16 | §9 | Webhook WhatsApp : signature Meta vérifiée (`X-Hub-Signature-256`), appels non signés refusés ; URL du webhook chez Meta passée sur `www.staf-track.com` (le bot ne recevait plus rien à cause de la redirection 308). |
 | 2026-12-17 | §15 | Module Paie : espace Paie (dossiers, présences paie, calcul CNPS/IRPP/CAC/CFC/FNE/RAV/TDL, circuit RH → DAF → DG, bulletins PDF, états, archives), rôle `DAF`, champ `employees.clocks_in`, migration `20261217120000_payroll`, `pnpm payroll:init`, `pnpm test`. |
+| 2026-12-22 | §15.3 | Paie : étape « Validation DG » retirée (la DAF valide), suppression d'un bulletin, filigrane PROVISOIRE retiré, bouton « Changer de société » |
 | 2026-11-10 | §3.3 | Rappels WhatsApp (pause début, fin et retour, départ) : fenêtres d'une heure adaptées au plan Vercel Hobby (`inCronHour`), crons à l'heure pile, envoi à tous les numéros de l'employé ; annonce du 23/10 retirée. |
 
 ## 13. Multi-entreprise
@@ -476,8 +477,7 @@ Un profil paie **par compte et par structure** (`payroll_accesses`), attribué p
 | Dossiers, présences, variables, calcul | ✔ | ✔ | | | |
 | Rubriques, taux, sociétés | | ✔ | | | |
 | Contrôle RH | ✔ | ✔ | | | |
-| Vérification DAF, validation des taux | | (taux) | ✔ | | |
-| Validation DG | | | | ✔ | |
+| Validation de la paie (DAF), validation des taux | | (taux) | ✔ | | |
 | Clôture | ✔ | ✔ | ✔ | | |
 | Réouverture (motif obligatoire) | | ✔ | | ✔ | |
 
@@ -485,7 +485,11 @@ Consultations journalisées (`VIEW` dans `audit_logs` : dossier, bulletins, éta
 
 ### 15.3 Circuit d'un mois de paie (`src/lib/payroll/period.ts`)
 
-En préparation → Contrôle RH → Vérification DAF → Validation DG → Validée → Clôturée. Chaque étape peut **renvoyer en préparation avec un motif** ; une paie validée ou clôturée se **rouvre** avec un motif (journalisé dans `payroll_periods.history`). Hors préparation, présences et variables du mois sont verrouillées. À la validation DG, les bulletins provisoires deviennent définitifs (`FINAL`). Après réouverture, un recalcul crée une **version n+1** (`corrects_id`) seulement pour les salariés dont les montants changent ; l'ancienne version passe `SUPERSEDED` et reste archivée.
+En préparation → Contrôle RH → Vérification DAF → Validée → Clôturée. L'étape « Validation DG » du cahier des charges a été retirée le 2026-12-22 à la demande du client : la DAF valide, la DG consulte et peut rouvrir (la valeur `VALIDATION_DG` reste dans l'enum pour l'historique ; une paie qui y attendait se traite comme « Vérification DAF », `currentStep`). Chaque étape peut **renvoyer en préparation avec un motif** ; une paie validée ou clôturée se **rouvre** avec un motif (journalisé dans `payroll_periods.history`). Hors préparation, présences et variables du mois sont verrouillées. À la validation DAF, les bulletins provisoires deviennent définitifs (`FINAL`) ; le PDF ne porte plus de filigrane PROVISOIRE. Après réouverture, un recalcul crée une **version n+1** (`corrects_id`) seulement pour les salariés dont les montants changent ; l'ancienne version passe `SUPERSEDED` et reste archivée.
+
+**Supprimer un bulletin** (`DELETE /api/payroll/payslips/[id]`, droit « edit ») : seulement en préparation (sinon renvoyer ou rouvrir la paie) ; motif obligatoire si le bulletin a déjà été validé. Toutes les versions du mois sont supprimées, leur contenu complet est copié dans `audit_logs` (`PAYROLL_DELETE_PAYSLIP`) et le salarié est retiré de la paie du mois, sinon le calcul recréerait le bulletin. Le retrait est lu dans `payroll_periods.history` (`src/lib/payroll/excluded.ts`) ; « Remettre » l'annule. Les échéances de prêt du mois sont retirées aussi, pour ne pas compter comme remboursées.
+
+**Changer un salarié de société** (`src/lib/payroll/transfer.ts`) : bouton « Changer de société » du dossier, droit « edit » dans les deux sociétés ; nouveau matricule paie, refus si une paie de l'ancienne société est en cours de validation.
 
 ### 15.4 Calcul (`src/lib/payroll/engine.ts`, fonctions pures, `pnpm test`)
 

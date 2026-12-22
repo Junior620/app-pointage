@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { payrollRoute, json, employeeWithRight, parseStructure } from "@/lib/payroll/api";
-import { assertCan, logPayrollView, PayrollNotFoundError, PayrollRuleError } from "@/lib/payroll/access";
-import { nextPayrollMatricule } from "@/lib/payroll/matricule";
-import { monthLabel } from "@/lib/payroll/labels";
+import { assertCan, logPayrollView, PayrollNotFoundError } from "@/lib/payroll/access";
+import { changeEmployer } from "@/lib/payroll/transfer";
 import { profileSchema, toDbFields } from "@/lib/payroll/schemas";
 import { createAuditLog } from "@/lib/audit";
 
@@ -41,9 +40,6 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
   return json({ employee, profile, contracts, items, loans, documents, payslips, managers, rubrics, history });
 });
 
-/** Paies en cours de validation : le salarié ne peut pas changer de société tant qu'elles ne sont pas terminées. */
-const IN_REVIEW = ["CONTROLE_RH", "VERIFICATION_DAF", "VALIDATION_DG"] as const;
-
 export const PATCH = payrollRoute(async (req, ctx, { id }) => {
   const { db } = ctx;
   const employee = await employeeWithRight(db, ctx, id, "edit");
@@ -52,44 +48,12 @@ export const PATCH = payrollRoute(async (req, ctx, { id }) => {
   const body = await req.json();
   const input = profileSchema.parse(body);
   const { structure: requested } = z.object({ structure: z.string().optional() }).parse(body);
-
-  // Changement de société : nouveau matricule dans la série de la nouvelle société.
-  let payrollMatricule: string | undefined;
   if (requested && requested !== employee.structure) {
     const structure = parseStructure(ctx, requested);
     assertCan(ctx.access, structure, "edit");
-    const blocking = await db.payslip.findFirst({
-      where: { employeeId: id, period: { status: { in: [...IN_REVIEW] }, employer: { structure: employee.structure } } },
-      select: { period: { select: { month: true } } },
-    });
-    if (blocking) {
-      throw new PayrollRuleError(
-        `La paie de ${monthLabel(blocking.period.month)} est en cours de validation dans la société actuelle : terminez-la ou renvoyez-la en préparation avant de changer de société.`
-      );
-    }
-    // Bulletins provisoires d'un mois encore en préparation dans l'ancienne société : ils n'ont plus lieu d'être.
-    await db.payslip.deleteMany({
-      where: { employeeId: id, status: "DRAFT", period: { status: "PREPARATION", employer: { structure: employee.structure } } },
-    });
-    payrollMatricule = await nextPayrollMatricule(db, structure, {
-      department: input.department || before.department || employee.service,
-      hireDate: input.hireDate || before.hireDate,
-    });
-    await db.employee.update({ where: { id }, data: { structure } });
-    await createAuditLog(ctx.scope, {
-      actorId: ctx.session.id,
-      action: "UPDATE",
-      entity: "Employee",
-      entityId: id,
-      before: { structure: employee.structure, payrollMatricule: before.payrollMatricule },
-      after: { structure, payrollMatricule, source: "payroll" },
-    });
+    await changeEmployer(ctx.scope, id, structure, ctx.session.id, input);
   }
-
-  const updated = await db.payrollProfile.update({
-    where: { id: before.id },
-    data: { ...(toDbFields(input) as object), ...(payrollMatricule && { payrollMatricule }) },
-  });
+  const updated = await db.payrollProfile.update({ where: { id: before.id }, data: toDbFields(input) });
   await createAuditLog(ctx.scope, { actorId: ctx.session.id, action: "UPDATE", entity: "PayrollProfile", entityId: before.id, before, after: updated });
   return json({ data: updated });
 });
