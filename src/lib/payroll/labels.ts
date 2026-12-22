@@ -34,6 +34,9 @@ export function currentStep(status: PayrollPeriodStatus): PayrollPeriodStatus {
   return status === "VALIDATION_DG" ? "VERIFICATION_DAF" : status;
 }
 
+/** Étapes de validation en cours : la RH peut encore reprendre la paie (rien n'est définitif). */
+export const IN_REVIEW: PayrollPeriodStatus[] = ["CONTROLE_RH", "VERIFICATION_DAF", "VALIDATION_DG"];
+
 export const PERIOD_STATUS_ORDER: PayrollPeriodStatus[] = [
   "PREPARATION",
   "CONTROLE_RH",

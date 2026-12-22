@@ -2,7 +2,8 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, Calculator, CheckCircle2, Download, Eye, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, ArrowLeft, Calculator, CheckCircle2, Download, Eye, Pencil, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
 import type { PayrollPeriodStatus } from "@prisma/client";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
@@ -40,7 +41,7 @@ type Slip = {
   effectiveDays: number | null;
   employee: { firstName: string; lastName: string };
 };
-type Variable = { id: string; employeeId: string; amount: number | null; rate: number | null; quantity: number | null; source: "MANUAL" | "ATTENDANCE" | "LOAN"; note: string | null; rubric: { code: string; name: string; kind: string; calcMode: string }; employee: { firstName: string; lastName: string } };
+type Variable = { id: string; employeeId: string; rubricId: string; amount: number | null; rate: number | null; quantity: number | null; source: "MANUAL" | "ATTENDANCE" | "LOAN"; note: string | null; rubric: { code: string; name: string; kind: string; calcMode: string }; employee: { firstName: string; lastName: string } };
 type Rubric = { id: string; code: string; name: string; kind: string; calcMode: "AMOUNT" | "RATE" | "HOURS"; defaultRate: number | null };
 type HistoryEntry = { status: PayrollPeriodStatus; action: string; byName: string; at: string; comment?: string | null; employeeName?: string };
 type Detail = {
@@ -53,6 +54,7 @@ type Detail = {
   excluded: { id: string; name: string }[];
   actions: { key: string; label: string; needsComment: boolean; back: boolean }[];
   canEdit: boolean;
+  canAmend: boolean;
   unvalidatedParameters: number;
 };
 
@@ -66,11 +68,13 @@ export default function PayrollPeriodPage({ params }: { params: Promise<{ id: st
 function Content({ id }: { id: string }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const router = useRouter();
   const [data, setData] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [action, setAction] = useState<Detail["actions"][number] | null>(null);
   const [addVar, setAddVar] = useState(false);
+  const [toEdit, setToEdit] = useState<Slip | null>(null);
   const [toDelete, setToDelete] = useState<Slip | null>(null);
   const [preview, setPreview] = useState<PayslipDoc | null>(null);
 
@@ -169,6 +173,24 @@ function Content({ id }: { id: string }) {
       setBusy(false);
     }
   };
+  const deletePeriod = async () => {
+    const ok = await confirm({
+      title: "Supprimer cette paie ?",
+      message: `Tous les bulletins provisoires et les éléments variables de ${monthLabel(p.month)} (${p.employer.structure}) seront supprimés. Les dossiers, contrats et présences ne changent pas : vous pourrez rouvrir ce mois et recommencer.`,
+      tone: "danger",
+      confirmLabel: "Supprimer la paie",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(`/api/payroll/periods/${id}`, { method: "DELETE" });
+      toast.success("Paie supprimée.");
+      router.push("/payroll/periods");
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setBusy(false);
+    }
+  };
   const restore = async (employeeId: string) => {
     setBusy(true);
     try {
@@ -194,6 +216,8 @@ function Content({ id }: { id: string }) {
   const forward = data.actions.filter((a) => !a.back);
   const back = data.actions.filter((a) => a.back);
   const draft = data.payslips.some((s) => s.status === "DRAFT");
+  const inReview = data.canAmend && !data.canEdit;
+  const neverValidated = [...data.payslips, ...data.history].every((s) => s.status === "DRAFT");
 
   return (
     <div className="space-y-6">
@@ -217,6 +241,11 @@ function Content({ id }: { id: string }) {
             {data.payslips.length > 0 && (
               <Button variant="secondary" onClick={downloadAll} disabled={busy}>
                 <Download className="h-4 w-4" /> Tous les bulletins (PDF)
+              </Button>
+            )}
+            {data.canAmend && neverValidated && (
+              <Button variant="danger" onClick={deletePeriod} disabled={busy}>
+                <Trash2 className="h-4 w-4" /> Supprimer cette paie
               </Button>
             )}
           </>
@@ -264,7 +293,7 @@ function Content({ id }: { id: string }) {
               </Button>
             ))}
             {back.map((a) => (
-              <Button key={a.key} variant={a.key === "reopen" ? "warning" : "secondary"} onClick={() => setAction(a)} disabled={busy}>
+              <Button key={a.key} variant={a.key === "reopen" ? "warning" : "secondary"} onClick={() => (a.needsComment ? setAction(a) : runAction(a))} disabled={busy}>
                 <RotateCcw className="h-4 w-4" /> {a.label}
               </Button>
             ))}
@@ -321,11 +350,15 @@ function Content({ id }: { id: string }) {
 
       <Card className="overflow-hidden">
         <CardHeader title={`Bulletins (${data.payslips.length})`} description={
-            data.canEdit
-              ? draft
-                ? "Bulletins provisoires : ils deviennent définitifs à la validation DAF."
-                : undefined
-              : "Pour supprimer un bulletin, renvoyez d'abord la paie en préparation (ou rouvrez-la)."
+            inReview
+              ? "Vous pouvez encore modifier ou supprimer un bulletin : la paie revient alors en préparation et refait le circuit."
+              : data.canEdit
+                ? draft
+                  ? "Bulletins provisoires : ils deviennent définitifs à la validation DAF."
+                  : undefined
+                : stepIndex >= PERIOD_STATUS_ORDER.indexOf("VALIDEE")
+                  ? "Paie validée : pour modifier ou supprimer un bulletin, il faut d'abord la rouvrir avec un motif."
+                  : undefined
           } />
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
@@ -374,7 +407,12 @@ function Content({ id }: { id: string }) {
                       <Button size="icon-sm" variant="ghost" onClick={() => downloadOne(s)} aria-label="Bulletin PDF">
                         <Download className="h-4 w-4" />
                       </Button>
-                      {data.canEdit && (
+                      {data.canAmend && (
+                        <Button size="icon-sm" variant="ghost" onClick={() => setToEdit(s)} aria-label="Modifier le bulletin" title="Modifier le bulletin">
+                          <Pencil className="h-4 w-4 text-brand-700" />
+                        </Button>
+                      )}
+                      {data.canAmend && (
                         <Button size="icon-sm" variant="ghost" onClick={() => setToDelete(s)} aria-label="Supprimer le bulletin" title="Supprimer le bulletin">
                           <Trash2 className="h-4 w-4 text-red-600" />
                         </Button>
@@ -468,9 +506,25 @@ function Content({ id }: { id: string }) {
           slip={toDelete}
           month={p.month}
           issued={toDelete.status !== "DRAFT" || !!toDelete.correctsId}
+          inReview={inReview}
           busy={busy}
           onClose={() => setToDelete(null)}
           onConfirm={(reason) => deleteSlip(toDelete, reason)}
+        />
+      )}
+      {toEdit && (
+        <EditSlipModal
+          slip={toEdit}
+          month={p.month}
+          variables={data.variables.filter((v) => v.employeeId === toEdit.employeeId)}
+          rubrics={data.rubrics}
+          inReview={inReview}
+          onClose={() => setToEdit(null)}
+          onSaved={(w) => {
+            setToEdit(null);
+            setWarnings(w);
+            load();
+          }}
         />
       )}
       {addVar && <VariableModal periodId={id} employees={data.employees} rubrics={data.rubrics} onClose={(r) => (setAddVar(false), r && load())} />}
@@ -506,7 +560,141 @@ function CommentModal({ action, busy, onClose, onConfirm }: { action: { key: str
   );
 }
 
-function DeleteSlipModal({ slip, month, issued, busy, onClose, onConfirm }: { slip: Slip; month: string; issued: boolean; busy: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
+/** Correction d'un bulletin par la RH : on modifie ses éléments du mois, le calcul refait le reste. */
+function EditSlipModal({
+  slip,
+  month,
+  variables,
+  rubrics,
+  inReview,
+  onClose,
+  onSaved,
+}: {
+  slip: Slip;
+  month: string;
+  variables: Variable[];
+  rubrics: Rubric[];
+  inReview: boolean;
+  onClose: () => void;
+  onSaved: (warnings: string[]) => void;
+}) {
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const [rows, setRows] = useState(() =>
+    variables
+      .filter((v) => v.source === "MANUAL")
+      .map((v) => ({ key: v.id, rubricId: v.rubricId, value: String(v.quantity ?? v.rate ?? v.amount ?? ""), note: v.note ?? "" }))
+  );
+  const auto = variables.filter((v) => v.source !== "MANUAL");
+  // Une rubrique désactivée depuis reste affichée sur la ligne qui l'utilise.
+  const options = [
+    ...rubrics.filter((r) => r.kind === "GAIN" || r.kind === "DEDUCTION"),
+    ...variables.filter((v) => v.source === "MANUAL" && !rubrics.some((r) => r.id === v.rubricId)).map((v) => ({ id: v.rubricId, ...v.rubric })),
+  ];
+  const modeOf = (rubricId: string) => options.find((r) => r.id === rubricId)?.calcMode;
+  const patch = (key: string, p: Partial<(typeof rows)[number]>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...p } : r)));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const r = await api<{ warnings: string[] }>(`/api/payroll/payslips/${slip.id}`, {
+        method: "PUT",
+        json: {
+          variables: rows.map((row) => {
+            const n = Number(row.value);
+            const mode = modeOf(row.rubricId);
+            return { rubricId: row.rubricId, amount: mode === "AMOUNT" ? Math.round(n) : null, rate: mode === "RATE" ? n : null, quantity: mode === "HOURS" ? n : null, note: row.note || null };
+          }),
+        },
+      });
+      toast.success("Bulletin modifié et recalculé.");
+      onSaved(r.warnings);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Modifier le bulletin"
+      description={`${slip.employee.lastName} ${slip.employee.firstName} · ${monthLabel(month)}`}
+      size="lg"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button onClick={save} disabled={saving || rows.some((r) => !r.rubricId || !r.value)}>
+            <Calculator className="h-4 w-4" /> Enregistrer et recalculer
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4 text-sm text-slate-600">
+        {inReview && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-amber-200">Cette paie est déjà partie en validation : elle reviendra en préparation, à renvoyer ensuite au contrôle.</p>
+        )}
+        <div className="space-y-2">
+          <p className="font-medium text-slate-900">Primes, retenues et heures de ce mois</p>
+          {rows.length === 0 && <p>Aucun élément saisi pour ce salarié.</p>}
+          {rows.map((r) => {
+            const mode = modeOf(r.rubricId);
+            const unit = mode === "HOURS" ? "Heures" : mode === "RATE" ? "Taux (%)" : "Montant (FCFA)";
+            return (
+              <div key={r.key} className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border border-slate-200 p-2 sm:grid-cols-[1.7fr_8.5rem_1fr_auto]">
+                <Select value={r.rubricId} onChange={(e) => patch(r.key, { rubricId: e.target.value })} aria-label="Rubrique" className="col-span-2 sm:col-span-1">
+                  <option value="">Rubrique…</option>
+                  {options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.kind === "DEDUCTION" ? "Retenue · " : ""}
+                      {o.name}
+                    </option>
+                  ))}
+                </Select>
+                <Input type="number" step="any" min={0} value={r.value} onChange={(e) => patch(r.key, { value: e.target.value })} aria-label={unit} placeholder={unit} className="col-span-2 sm:col-span-1" />
+                <Input value={r.note} onChange={(e) => patch(r.key, { note: e.target.value })} aria-label="Note" placeholder="Note" maxLength={300} />
+                <Button size="icon-sm" variant="ghost" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))} aria-label="Retirer cette ligne">
+                  <Trash2 className="h-4 w-4 text-red-600" />
+                </Button>
+              </div>
+            );
+          })}
+          <Button size="sm" variant="secondary" onClick={() => setRows((all) => [...all, { key: crypto.randomUUID(), rubricId: "", value: "", note: "" }])}>
+            <Plus className="h-4 w-4" /> Ajouter une ligne
+          </Button>
+        </div>
+        {auto.length > 0 && (
+          <div>
+            <p className="font-medium text-slate-900">Repris automatiquement</p>
+            <ul className="mt-1 space-y-0.5">
+              {auto.map((v) => (
+                <li key={v.id}>
+                  {v.rubric.name} · {v.quantity != null ? `${v.quantity} h` : `${fmtMoney(Math.abs(v.amount ?? 0))} FCFA`} ({SOURCE_LABELS[v.source]})
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="border-t border-slate-200 pt-3">
+          Le salaire de base et les primes fixes se modifient dans le{" "}
+          <Link href={`/payroll/employees/${slip.employeeId}`} className="font-semibold text-brand-700 underline">
+            dossier du salarié
+          </Link>
+          , les absences et heures sup dans{" "}
+          <Link href="/payroll/attendance" className="font-semibold text-brand-700 underline">
+            Présences paie
+          </Link>
+          {inReview ? " (une fois la paie revenue en préparation)" : ""}. Revenez ensuite ici et cliquez sur « Enregistrer et recalculer ».
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+function DeleteSlipModal({ slip, month, issued, inReview, busy, onClose, onConfirm }: { slip: Slip; month: string; issued: boolean; inReview: boolean; busy: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState("");
   return (
     <Modal
@@ -531,6 +719,7 @@ function DeleteSlipModal({ slip, month, issued, busy, onClose, onConfirm }: { sl
           Le salarié est retiré de la paie de ce mois : un nouveau calcul ne recréera pas son bulletin. Vous pourrez l&apos;y remettre tant que la paie est en préparation. Son dossier, son
           contrat et ses présences ne changent pas.
         </p>
+        {inReview && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-amber-200">Cette paie est déjà partie en validation : elle reviendra en préparation, à renvoyer ensuite au contrôle.</p>}
         {issued && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-amber-200">
             Ce bulletin a déjà été validé, et peut-être remis au salarié. Toutes ses versions seront supprimées ; une copie reste dans le journal.

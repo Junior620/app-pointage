@@ -15,6 +15,7 @@ export const IMPORT_COLUMNS = [
   { key: "jobTitle", header: "Fonction" },
   { key: "department", header: "Département" },
   { key: "establishment", header: "Établissement" },
+  { key: "managerName", header: "Supérieur hiérarchique" },
   { key: "category", header: "Catégorie" },
   { key: "grade", header: "Échelon" },
   { key: "hireDate", header: "Date d'embauche", date: true },
