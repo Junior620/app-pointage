@@ -86,52 +86,62 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
   doc.setDrawColor(40);
   doc.setLineWidth(0.3);
 
-  // En-tête : employeur à gauche, période à droite (même découpage que le modèle fourni).
+  // En-tête : employeur à gauche (logo, nom et coordonnées centrés dans la case), période à droite.
   const top = 12;
-  const headH = 32;
-  doc.rect(L, top, 80, headH);
-  doc.rect(L + 80, top, W - 80, headH);
+  const headH = 42;
+  const headW = 80;
+  doc.rect(L, top, headW, headH);
+  doc.rect(L + headW, top, W - headW, headH);
   const logo = await structureLogoDataUrl(emp.structure);
-  let tx = L + 3;
-  if (logo) {
-    const h = 12;
-    try {
-      doc.addImage(logo.data, "PNG", L + 3, top + 3, h * logo.aspect, h, `logo-${emp.structure}`, "FAST");
-      tx = L + 3;
-    } catch {
-      /* logo illisible : on continue sans */
-    }
-  }
   doc.setTextColor(...PDF_COLORS.ink);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  const textTop = logo ? top + 19 : top + 6;
-  doc.text(emp.legalName, tx, textTop);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
-  const info = [
+  const info: string[] = [
     [emp.address, emp.city].filter(Boolean).join(", "),
     [emp.taxNumber && `NIU : ${emp.taxNumber}`, emp.cnpsNumber && `CNPS : ${emp.cnpsNumber}`].filter(Boolean).join("   "),
     emp.phone ? `Tél. : ${emp.phone}` : "",
-  ].filter(Boolean);
-  info.forEach((t, i) => doc.text(t, tx, textTop + 3.5 + i * 3.2, { maxWidth: 74 }));
+  ]
+    .filter(Boolean)
+    .flatMap((t) => doc.splitTextToSize(t, headW - 6) as string[]);
+  const infoLine = 3.2;
+  const textH = 4 + info.length * infoLine;
+  // Logo aussi grand que la place restante le permet, 22 mm au plus ; l'ensemble est centré en hauteur.
+  const logoH = logo ? Math.min(22, headH - 6 - textH) : 0;
+  const logoGap = logo ? 2 : 0;
+  const cx = L + headW / 2;
+  let hy = top + (headH - (logoH + logoGap + textH)) / 2;
+  if (logo) {
+    const logoW = logoH * logo.aspect;
+    try {
+      doc.addImage(logo.data, "PNG", cx - logoW / 2, hy, logoW, logoH, `logo-${emp.structure}`, "FAST");
+    } catch {
+      /* logo illisible : on continue sans */
+    }
+    hy += logoH + logoGap;
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text(emp.legalName, cx, hy + 3, { align: "center" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  info.forEach((t, k) => doc.text(t, cx, hy + 3 + (k + 1) * infoLine + 0.3, { align: "center" }));
 
-  const rx = L + 80;
+  const rx = L + headW;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text("BULLETIN DE PAIE", rx + (W - 80) / 2, top + 7, { align: "center" });
+  doc.text("BULLETIN DE PAIE", rx + (W - headW) / 2, top + 10, { align: "center" });
   doc.setFontSize(7.5);
   doc.setFont("helvetica", "normal");
-  doc.text("PAY SLIP", rx + (W - 80) / 2, top + 11, { align: "center" });
+  doc.text("PAY SLIP", rx + (W - headW) / 2, top + 14, { align: "center" });
   doc.setFontSize(8.5);
-  doc.text("Jours effectifs / Effective days", rx + 12, top + 20);
+  doc.text("Jours effectifs / Effective days", rx + 12, top + 25);
   doc.setFont("helvetica", "bold");
-  doc.text(String(p.snapshot.attendance?.effectiveDays ?? ""), L + W - 4, top + 20, { align: "right" });
+  doc.text(String(p.snapshot.attendance?.effectiveDays ?? ""), L + W - 4, top + 25, { align: "right" });
   doc.setFont("helvetica", "normal");
   const [d1, d2] = periodRange(month);
-  doc.text("PÉRIODE / PERIOD :", rx + 12, top + 27);
+  doc.text("PÉRIODE / PERIOD :", rx + 12, top + 33);
   doc.setFont("helvetica", "bold");
-  doc.text(`du ${d1} au ${d2}`, L + W - 4, top + 27, { align: "right" });
+  doc.text(`du ${d1} au ${d2}`, L + W - 4, top + 33, { align: "right" });
   doc.setFont("helvetica", "normal");
 
   // Fonction / département et bloc d'informations du salarié.
@@ -247,7 +257,8 @@ async function drawPayslip(doc: jsPDF, p: PayslipDoc, month: string, paymentDate
   doc.text(PAYMENT_METHOD_LABELS[e.paymentMethod] ?? "", L + 40, y);
   if (paymentDate) doc.text(`Date de paiement : ${fr(paymentDate)}`, L + W, y, { align: "right" });
 
-  y += 18;
+  // Bulletin très long : on resserre pour garder les signatures au-dessus de la mention de bas de page.
+  y = Math.min(y + 18, Math.max(y + 8, 273));
   doc.setFont("helvetica", "bold");
   doc.text("Le salarié (signature)", L, y);
   doc.text("Signature et cachet de l'employeur", L + W, y, { align: "right" });
