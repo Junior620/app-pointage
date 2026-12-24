@@ -18,6 +18,7 @@ import { api, errorMessage, type PayrollMe } from "@/components/payroll/use-payr
 import { useUrlFilters } from "@/lib/use-url-filters";
 import { CALC_MODE_LABELS, RUBRIC_BASE_LABELS, RUBRIC_FREQUENCY_LABELS, RUBRIC_KIND_LABELS, fmtMoney } from "@/lib/payroll/labels";
 import { can, canAny } from "@/lib/payroll/rights";
+import { EMPTY_TRANSFER_SETTINGS, type TransferSettings } from "@/lib/payroll/transfer-order";
 import { cn } from "@/lib/utils";
 
 const TABS = { parametres: "Taux et barèmes", rubriques: "Rubriques", employeurs: "Sociétés" } as const;
@@ -571,7 +572,17 @@ type Employer = {
   signatoryTitle: string | null;
   matriculePrefix: string;
   nextMatricule: number;
+  transferOrder: TransferSettings | null;
+  letterhead: { fileName: string; updatedAt: string } | null;
 };
+
+const TRANSFER_FIELDS: [Exclude<keyof TransferSettings, "signatories">, string, string][] = [
+  ["bankAddressee", "Destinataire à la banque", "A MONSIEUR LE DIRECTEUR GENERAL DE …"],
+  ["bankAddress", "Adresse de la banque", "BP : … - Ville (Pays)"],
+  ["attention", "À l'attention de", "Chef d'Agence …"],
+  ["greeting", "Formule d'appel", "Monsieur le Chef d'Agence"],
+  ["refPrefix", "Début de la référence", "DG/XX (donne DG/XX/001/2026)"],
+];
 
 const EMPLOYER_FIELDS: [keyof Employer, string, string?][] = [
   ["legalName", "Raison sociale"],
@@ -635,6 +646,9 @@ function Employers({ me }: { me: PayrollMe }) {
                   </dd>
                 </div>
               </dl>
+              <p className="mt-3 text-sm text-slate-600">
+                Papier à en-tête des ordres de virement : {e.letterhead ? <strong className="font-medium text-slate-900">{e.letterhead.fileName}</strong> : "aucun"}
+              </p>
               {missing.length > 0 && <p className="mt-3 text-xs text-amber-700">À compléter avant la première paie : {missing.map((k) => EMPLOYER_FIELDS.find(([f]) => f === k)?.[1]).join(", ")}.</p>}
             </CardBody>
           </Card>
@@ -648,10 +662,18 @@ function Employers({ me }: { me: PayrollMe }) {
 function EmployerModal({ employer, onClose }: { employer: Employer; onClose: (reload: boolean) => void }) {
   const toast = useToast();
   const [v, setV] = useState(employer);
+  const [letterhead, setLetterhead] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const transfer = { ...EMPTY_TRANSFER_SETTINGS, ...v.transferOrder };
+  const setTransfer = (patch: Partial<TransferSettings>) => setV({ ...v, transferOrder: { ...transfer, ...patch } });
+  const setSignatory = (i: number, patch: Partial<TransferSettings["signatories"][number]>) =>
+    setTransfer({ signatories: [0, 1].map((k) => ({ ...(transfer.signatories[k] ?? { name: "", title: "" }), ...(k === i && patch) })) });
   const save = async () => {
     setSaving(true);
     try {
+      if (letterhead) {
+        await api(`/api/payroll/employers/${v.id}/letterhead?name=${encodeURIComponent(letterhead.name)}`, { method: "PUT", body: letterhead });
+      }
       const { id, structure: _s, nextMatricule: _n, ...rest } = v;
       await api(`/api/payroll/employers/${id}`, { method: "PATCH", json: rest });
       toast.success("Société mise à jour.");
@@ -666,7 +688,7 @@ function EmployerModal({ employer, onClose }: { employer: Employer; onClose: (re
       open
       onClose={() => onClose(false)}
       title={employer.legalName}
-      description="Ces informations apparaissent sur les bulletins et les états."
+      description="Ces informations apparaissent sur les bulletins, les états et les ordres de virement."
       size="xl"
       footer={
         <>
@@ -693,6 +715,30 @@ function EmployerModal({ employer, onClose }: { employer: Employer; onClose: (re
         </Field>
         <Field label="Établissements" hint="Un par ligne : siège, bureaux, sites." className="sm:col-span-2">
           {(id) => <Textarea id={id} value={v.establishments ?? ""} onChange={(e) => setV({ ...v, establishments: e.target.value })} />}
+        </Field>
+        <h3 className="border-t border-slate-200 pt-4 text-sm font-semibold text-slate-900 sm:col-span-2">Ordre de virement des salaires</h3>
+        {TRANSFER_FIELDS.map(([k, l, example]) => (
+          <Field key={k} label={l}>
+            {(id) => <Input id={id} value={transfer[k]} placeholder={example} onChange={(e) => setTransfer({ [k]: e.target.value })} maxLength={200} />}
+          </Field>
+        ))}
+        <div className="hidden sm:block" />
+        {[0, 1].map((i) => (
+          <div key={i} className="contents">
+            <Field label={`Signataire ${i + 1}`}>
+              {(id) => <Input id={id} value={transfer.signatories[i]?.name ?? ""} placeholder="M. NOM Prénom" onChange={(e) => setSignatory(i, { name: e.target.value })} maxLength={200} />}
+            </Field>
+            <Field label={`Fonction du signataire ${i + 1}`}>
+              {(id) => <Input id={id} value={transfer.signatories[i]?.title ?? ""} placeholder="Directeur Général" onChange={(e) => setSignatory(i, { title: e.target.value })} maxLength={200} />}
+            </Field>
+          </div>
+        ))}
+        <Field
+          label="Papier à en-tête (Word)"
+          hint={`${employer.letterhead ? `Actuel : ${employer.letterhead.fileName}. ` : ""}Fichier .docx contenant le repère {{ordre}} à l'endroit où l'ordre commence.`}
+          className="sm:col-span-2"
+        >
+          {(id) => <Input id={id} type="file" accept=".docx" className="h-auto py-2" onChange={(e) => setLetterhead(e.target.files?.[0] ?? null)} />}
         </Field>
       </div>
     </Modal>

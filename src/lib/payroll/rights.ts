@@ -10,6 +10,7 @@ export type PayrollAction =
   | "controlRh" // contrôle RH → vérification DAF
   | "verifyDaf" // vérification DAF → validée
   | "close" // clôture et archivage
+  | "transfer" // ordres de virement
   | "reopen"; // réouverture d'une période validée ou clôturée
 
 const RIGHTS: Record<PayrollAction, PayrollRole[]> = {
@@ -19,6 +20,7 @@ const RIGHTS: Record<PayrollAction, PayrollRole[]> = {
   controlRh: ["GESTIONNAIRE", "ADMIN_FONCTIONNEL"],
   verifyDaf: ["DAF"],
   close: ["GESTIONNAIRE", "ADMIN_FONCTIONNEL", "DAF"],
+  transfer: ["GESTIONNAIRE", "ADMIN_FONCTIONNEL", "DAF", "DG"],
   reopen: ["ADMIN_FONCTIONNEL", "DG"],
 };
 

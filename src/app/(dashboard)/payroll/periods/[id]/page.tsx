@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Calculator, CheckCircle2, Download, Eye, Pencil, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, CheckCircle2, Download, Eye, FileText, Pencil, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
 import type { PayrollPeriodStatus } from "@prisma/client";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/Toaster";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PayrollGuard } from "@/components/payroll/PayrollGuard";
 import { PeriodStatusBadge } from "@/components/payroll/status";
+import { TransferOrderModal } from "@/components/payroll/TransferOrderModal";
 import { PayslipTotals } from "@/components/payroll/PayslipTotals";
 import { api, errorMessage } from "@/components/payroll/use-payroll";
 import { downloadPayslips, type PayslipBatch, type PayslipDoc } from "@/lib/payroll/payslip-pdf";
@@ -55,6 +56,7 @@ type Detail = {
   actions: { key: string; label: string; needsComment: boolean; back: boolean }[];
   canEdit: boolean;
   canAmend: boolean;
+  canTransfer: boolean;
   unvalidatedParameters: number;
 };
 
@@ -74,6 +76,7 @@ function Content({ id }: { id: string }) {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [action, setAction] = useState<Detail["actions"][number] | null>(null);
   const [addVar, setAddVar] = useState(false);
+  const [transfer, setTransfer] = useState(false);
   const [toEdit, setToEdit] = useState<Slip | null>(null);
   const [toDelete, setToDelete] = useState<Slip | null>(null);
   const [preview, setPreview] = useState<PayslipDoc | null>(null);
@@ -241,6 +244,11 @@ function Content({ id }: { id: string }) {
             {data.payslips.length > 0 && (
               <Button variant="secondary" onClick={downloadAll} disabled={busy}>
                 <Download className="h-4 w-4" /> Tous les bulletins (PDF)
+              </Button>
+            )}
+            {data.canTransfer && data.payslips.length > 0 && (
+              <Button variant="secondary" onClick={() => setTransfer(true)} disabled={busy}>
+                <FileText className="h-4 w-4" /> Ordre de virement
               </Button>
             )}
             {data.canAmend && neverValidated && (
@@ -527,6 +535,7 @@ function Content({ id }: { id: string }) {
           }}
         />
       )}
+      {transfer && <TransferOrderModal periodId={id} month={p.month} structure={p.employer.structure} onClose={() => setTransfer(false)} />}
       {addVar && <VariableModal periodId={id} employees={data.employees} rubrics={data.rubrics} onClose={(r) => (setAddVar(false), r && load())} />}
       {preview && <PreviewModal slip={preview} onClose={() => setPreview(null)} />}
     </div>
