@@ -7,7 +7,7 @@ const schema = z.object({
   employeeId: z.string().min(1, "Choisissez un salarié"),
   rubricId: z.string().min(1, "Choisissez une rubrique"),
   amount: z.coerce.number().int().nullish(),
-  rate: z.coerce.number().nullish(),
+  rate: z.coerce.number().min(0, "Taux négatif").max(100, "Un taux ne peut pas dépasser 100 %").nullish(),
   quantity: z.coerce.number().nullish(),
   note: z.string().max(300).nullish(),
 });

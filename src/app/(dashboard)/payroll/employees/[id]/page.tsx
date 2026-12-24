@@ -19,7 +19,7 @@ import { PeriodStatusBadge } from "@/components/payroll/status";
 import { api, errorMessage, type PayrollMe } from "@/components/payroll/use-payroll";
 import { ContractFields, EMPTY_CONTRACT, ProfileFields, contractPayload, profileFromApi, type ContractValues, type ProfileValues } from "@/components/payroll/forms";
 import { downloadPayslips, type PayslipBatch } from "@/lib/payroll/payslip-pdf";
-import { CNPS_STATUS_LABELS, CONTRACT_TYPE_LABELS, PAYMENT_METHOD_LABELS, SITUATION_LABELS, fmtMoney, monthLabel } from "@/lib/payroll/labels";
+import { CNPS_STATUS_LABELS, CONTRACT_TYPE_LABELS, PAYMENT_METHOD_LABELS, SITUATION_LABELS, acceptsPercent, fmtMoney, monthLabel } from "@/lib/payroll/labels";
 import { can } from "@/lib/payroll/rights";
 import { structureBrand } from "@/lib/brand";
 import type { PayrollPeriodStatus } from "@prisma/client";
@@ -252,7 +252,7 @@ function Content({ me, id }: { me: PayrollMe; id: string }) {
                           {it.note && <p className="text-xs text-slate-500">{it.note}</p>}
                         </td>
                         <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums">
-                          {it.rubric.calcMode === "RATE" ? `${it.rate ?? it.rubric.defaultRate ?? 0} %` : it.rubric.calcMode === "HOURS" ? `${it.quantity ?? 0} h` : fmtMoney(it.amount ?? 0)}
+                          {it.rubric.calcMode === "RATE" || (it.rate != null && it.amount == null && it.rubric.calcMode === "AMOUNT") ? `${it.rate ?? it.rubric.defaultRate ?? 0} %` : it.rubric.calcMode === "HOURS" ? `${it.quantity ?? 0} h` : fmtMoney(it.amount ?? 0)}
                         </td>
                         <td className="whitespace-nowrap py-1.5 pl-8 text-xs text-slate-600">
                           {d(it.validFrom)} → {it.validTo ? d(it.validTo) : "…"}
@@ -580,8 +580,9 @@ function ContractModal({ id, current, onClose }: { id: string; current?: Dossier
 
 function ItemModal({ id, rubrics, onClose }: { id: string; rubrics: Rubric[]; onClose: (r?: boolean) => void }) {
   const gains = rubrics.filter((r) => r.kind === "GAIN" || r.kind === "DEDUCTION");
-  const [v, setV] = useState({ rubricId: "", amount: "", rate: "", quantity: "", validFrom: new Date().toISOString().slice(0, 8) + "01", validTo: "", note: "" });
+  const [v, setV] = useState({ rubricId: "", amount: "", rate: "", quantity: "", percent: false, validFrom: new Date().toISOString().slice(0, 8) + "01", validTo: "", note: "" });
   const rubric = rubrics.find((r) => r.id === v.rubricId);
+  const mode = v.percent && acceptsPercent(rubric) ? "RATE" : rubric?.calcMode;
   return (
     <SaveModal
       title="Ajouter un élément fixe"
@@ -591,9 +592,9 @@ function ItemModal({ id, rubrics, onClose }: { id: string; rubrics: Rubric[]; on
           method: "POST",
           json: {
             rubricId: v.rubricId,
-            amount: rubric?.calcMode === "AMOUNT" ? Number(v.amount || 0) : null,
-            rate: rubric?.calcMode === "RATE" ? Number(v.rate || rubric.defaultRate || 0) : null,
-            quantity: rubric?.calcMode === "HOURS" ? Number(v.quantity || 0) : null,
+            amount: mode === "AMOUNT" ? Number(v.amount || 0) : null,
+            rate: mode === "RATE" ? Number(v.rate || rubric?.defaultRate || 0) : null,
+            quantity: mode === "HOURS" ? Number(v.quantity || 0) : null,
             validFrom: v.validFrom,
             validTo: v.validTo || null,
             note: v.note || null,
@@ -614,11 +615,21 @@ function ItemModal({ id, rubrics, onClose }: { id: string; rubrics: Rubric[]; on
             </Select>
           )}
         </Field>
-        {rubric?.calcMode === "RATE" ? (
-          <Field label="Taux (%)" hint={rubric.defaultRate != null ? `Par défaut : ${rubric.defaultRate} %` : undefined}>
-            {(fid) => <Input id={fid} type="number" step="0.01" value={v.rate} onChange={(e) => setV({ ...v, rate: e.target.value })} />}
+        {acceptsPercent(rubric) && (
+          <Field label="Mode de retenue" className="sm:col-span-2">
+            {(fid) => (
+              <Select id={fid} value={v.percent ? "RATE" : "AMOUNT"} onChange={(e) => setV({ ...v, percent: e.target.value === "RATE" })}>
+                <option value="AMOUNT">Montant (FCFA)</option>
+                <option value="RATE">Pourcentage (%) du salaire de base</option>
+              </Select>
+            )}
           </Field>
-        ) : rubric?.calcMode === "HOURS" ? (
+        )}
+        {mode === "RATE" ? (
+          <Field label="Taux (%)" required={rubric?.defaultRate == null} hint={rubric?.defaultRate != null ? `Par défaut : ${rubric.defaultRate} %` : undefined}>
+            {(fid) => <Input id={fid} type="number" step="0.01" min={0} max={100} value={v.rate} onChange={(e) => setV({ ...v, rate: e.target.value })} required={rubric?.defaultRate == null} />}
+          </Field>
+        ) : mode === "HOURS" ? (
           <Field label="Nombre d'heures">
             {(fid) => <Input id={fid} type="number" step="0.5" value={v.quantity} onChange={(e) => setV({ ...v, quantity: e.target.value })} />}
           </Field>

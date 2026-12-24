@@ -18,7 +18,7 @@ const amendSchema = z.object({
       z.object({
         rubricId: z.string().min(1, "Choisissez une rubrique"),
         amount: z.number().int().nullish(),
-        rate: z.number().nullish(),
+        rate: z.number().min(0, "Taux négatif").max(100, "Un taux ne peut pas dépasser 100 %").nullish(),
         quantity: z.number().nullish(),
         note: z.string().max(300).nullish(),
       })

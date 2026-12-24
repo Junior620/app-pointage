@@ -115,6 +115,24 @@ describe("règles générales", () => {
   });
 });
 
+describe("retenue diverse : en montant ou en pourcentage", () => {
+  const net = run(200_000, []).totals.net;
+  it("en montant", () => {
+    const r = run(200_000, [item("RETENUE", { amount: 15_000 })]);
+    expect(line(r, "RETENUE")).toMatchObject({ base: null, rate: null, deduction: 15_000 });
+    expect(r.totals.net).toBe(net - 15_000);
+  });
+  it("en % du salaire de base, sans toucher aux cotisations", () => {
+    const r = run(200_000, [item("RETENUE", { rate: 7.5 })]);
+    expect(line(r, "RETENUE")).toMatchObject({ base: 200_000, rate: "7,5 %", deduction: 15_000 });
+    expect(r.totals.net).toBe(net - 15_000);
+  });
+  it("le % ne porte pas sur les primes ; un montant saisi l'emporte sur un taux", () => {
+    expect(line(run(200_000, [item("RESP", { amount: 50_000 }), item("RETENUE", { rate: 10 })]), "RETENUE")?.deduction).toBe(20_000);
+    expect(line(run(200_000, [item("RETENUE", { amount: 1_000, rate: 10 })]), "RETENUE")?.deduction).toBe(1_000);
+  });
+});
+
 describe("détail des totaux (clic sur Brut, Imposable, Base CNPS, Net)", () => {
   const cases = {
     "bulletin de référence": run(290_270, [item("LOGT", { amount: 180_000 }), item("REPRES", { amount: 160_000 }), item("BONUS", { amount: 100_000 }), item("TRANSP", { amount: 191_204 }), item("AVN_LOGT")]),
