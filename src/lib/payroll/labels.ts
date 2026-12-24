@@ -141,3 +141,6 @@ export const LEGAL_LINE_LABELS: Record<string, string> = {
   CFC_EMP: "Crédit foncier (patronal)",
   FNE: "FNE",
 };
+
+/** « Retenue diverse » se saisit au choix en montant ou en % du salaire de base. */
+export const acceptsPercent = (rubric: { code: string; calcMode: string } | undefined) => rubric?.code === "RETENUE" && rubric.calcMode === "AMOUNT";

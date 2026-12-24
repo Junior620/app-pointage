@@ -67,7 +67,7 @@ export function toDbFields<T extends Record<string, unknown>>(input: T): Record<
 export const itemSchema = z.object({
   rubricId: z.string().min(1, "Choisissez une rubrique"),
   amount: z.coerce.number().int().nullish(),
-  rate: z.coerce.number().nullish(),
+  rate: z.coerce.number().min(0, "Taux négatif").max(100, "Un taux ne peut pas dépasser 100 %").nullish(),
   quantity: z.coerce.number().nullish(),
   validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date de début requise"),
   validTo: optDate,

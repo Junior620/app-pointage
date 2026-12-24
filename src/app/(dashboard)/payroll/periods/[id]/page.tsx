@@ -20,7 +20,7 @@ import { PeriodStatusBadge } from "@/components/payroll/status";
 import { PayslipTotals } from "@/components/payroll/PayslipTotals";
 import { api, errorMessage } from "@/components/payroll/use-payroll";
 import { downloadPayslips, type PayslipBatch, type PayslipDoc } from "@/lib/payroll/payslip-pdf";
-import { PERIOD_STATUS_LABELS, PERIOD_STATUS_ORDER, currentStep, fmtMoney, monthLabel } from "@/lib/payroll/labels";
+import { PERIOD_STATUS_LABELS, PERIOD_STATUS_ORDER, acceptsPercent, currentStep, fmtMoney, monthLabel } from "@/lib/payroll/labels";
 import type { PayLine } from "@/lib/payroll/engine";
 import { cn } from "@/lib/utils";
 
@@ -583,7 +583,7 @@ function EditSlipModal({
   const [rows, setRows] = useState(() =>
     variables
       .filter((v) => v.source === "MANUAL")
-      .map((v) => ({ key: v.id, rubricId: v.rubricId, value: String(v.quantity ?? v.rate ?? v.amount ?? ""), note: v.note ?? "" }))
+      .map((v) => ({ key: v.id, rubricId: v.rubricId, value: String(v.quantity ?? v.rate ?? v.amount ?? ""), percent: v.amount == null && v.rate != null, note: v.note ?? "" }))
   );
   const auto = variables.filter((v) => v.source !== "MANUAL");
   // Une rubrique désactivée depuis reste affichée sur la ligne qui l'utilise.
@@ -591,7 +591,10 @@ function EditSlipModal({
     ...rubrics.filter((r) => r.kind === "GAIN" || r.kind === "DEDUCTION"),
     ...variables.filter((v) => v.source === "MANUAL" && !rubrics.some((r) => r.id === v.rubricId)).map((v) => ({ id: v.rubricId, ...v.rubric })),
   ];
-  const modeOf = (rubricId: string) => options.find((r) => r.id === rubricId)?.calcMode;
+  const modeOf = (row: (typeof rows)[number]) => {
+    const r = options.find((o) => o.id === row.rubricId);
+    return row.percent && acceptsPercent(r) ? "RATE" : r?.calcMode;
+  };
   const patch = (key: string, p: Partial<(typeof rows)[number]>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...p } : r)));
 
   const save = async () => {
@@ -602,7 +605,7 @@ function EditSlipModal({
         json: {
           variables: rows.map((row) => {
             const n = Number(row.value);
-            const mode = modeOf(row.rubricId);
+            const mode = modeOf(row);
             return { rubricId: row.rubricId, amount: mode === "AMOUNT" ? Math.round(n) : null, rate: mode === "RATE" ? n : null, quantity: mode === "HOURS" ? n : null, note: row.note || null };
           }),
         },
@@ -627,7 +630,7 @@ function EditSlipModal({
           <Button variant="secondary" onClick={onClose}>
             Annuler
           </Button>
-          <Button onClick={save} disabled={saving || rows.some((r) => !r.rubricId || !r.value)}>
+          <Button onClick={save} disabled={saving || rows.some((r) => !r.rubricId || !r.value || (modeOf(r) === "RATE" && Number(r.value) > 100))}>
             <Calculator className="h-4 w-4" /> Enregistrer et recalculer
           </Button>
         </>
@@ -641,10 +644,11 @@ function EditSlipModal({
           <p className="font-medium text-slate-900">Primes, retenues et heures de ce mois</p>
           {rows.length === 0 && <p>Aucun élément saisi pour ce salarié.</p>}
           {rows.map((r) => {
-            const mode = modeOf(r.rubricId);
+            const mode = modeOf(r);
+            const choice = acceptsPercent(options.find((o) => o.id === r.rubricId));
             const unit = mode === "HOURS" ? "Heures" : mode === "RATE" ? "Taux (%)" : "Montant (FCFA)";
             return (
-              <div key={r.key} className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border border-slate-200 p-2 sm:grid-cols-[1.7fr_8.5rem_1fr_auto]">
+              <div key={r.key} className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border border-slate-200 p-2 sm:grid-cols-[1.5fr_12rem_1fr_auto]">
                 <Select value={r.rubricId} onChange={(e) => patch(r.key, { rubricId: e.target.value })} aria-label="Rubrique" className="col-span-2 sm:col-span-1">
                   <option value="">Rubrique…</option>
                   {options.map((o) => (
@@ -654,7 +658,15 @@ function EditSlipModal({
                     </option>
                   ))}
                 </Select>
-                <Input type="number" step="any" min={0} value={r.value} onChange={(e) => patch(r.key, { value: e.target.value })} aria-label={unit} placeholder={unit} className="col-span-2 sm:col-span-1" />
+                <div className="col-span-2 flex gap-1 sm:col-span-1">
+                  <Input type="number" step="any" min={0} max={mode === "RATE" ? 100 : undefined} value={r.value} onChange={(e) => patch(r.key, { value: e.target.value })} aria-label={unit} placeholder={choice ? "Valeur" : unit} />
+                  {choice && (
+                    <Select value={r.percent ? "RATE" : "AMOUNT"} onChange={(e) => patch(r.key, { percent: e.target.value === "RATE", value: "" })} aria-label="Montant ou pourcentage" title="Le pourcentage se calcule sur le salaire de base" className="w-24 shrink-0">
+                      <option value="AMOUNT">FCFA</option>
+                      <option value="RATE">%</option>
+                    </Select>
+                  )}
+                </div>
                 <Input value={r.note} onChange={(e) => patch(r.key, { note: e.target.value })} aria-label="Note" placeholder="Note" maxLength={300} />
                 <Button size="icon-sm" variant="ghost" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))} aria-label="Retirer cette ligne">
                   <Trash2 className="h-4 w-4 text-red-600" />
@@ -662,7 +674,7 @@ function EditSlipModal({
               </div>
             );
           })}
-          <Button size="sm" variant="secondary" onClick={() => setRows((all) => [...all, { key: crypto.randomUUID(), rubricId: "", value: "", note: "" }])}>
+          <Button size="sm" variant="secondary" onClick={() => setRows((all) => [...all, { key: crypto.randomUUID(), rubricId: "", value: "", percent: false, note: "" }])}>
             <Plus className="h-4 w-4" /> Ajouter une ligne
           </Button>
         </div>
@@ -735,9 +747,10 @@ function DeleteSlipModal({ slip, month, issued, inReview, busy, onClose, onConfi
 
 function VariableModal({ periodId, employees, rubrics, onClose }: { periodId: string; employees: Detail["employees"]; rubrics: Rubric[]; onClose: (reload: boolean) => void }) {
   const toast = useToast();
-  const [v, setV] = useState({ employeeId: "", rubricId: "", value: "", note: "" });
+  const [v, setV] = useState({ employeeId: "", rubricId: "", value: "", percent: false, note: "" });
   const [saving, setSaving] = useState(false);
   const rubric = rubrics.find((r) => r.id === v.rubricId);
+  const mode = v.percent && acceptsPercent(rubric) ? "RATE" : rubric?.calcMode;
   const submit = async () => {
     if (!rubric) return;
     setSaving(true);
@@ -745,7 +758,7 @@ function VariableModal({ periodId, employees, rubrics, onClose }: { periodId: st
     try {
       await api(`/api/payroll/periods/${periodId}/variables`, {
         method: "POST",
-        json: { employeeId: v.employeeId, rubricId: v.rubricId, amount: rubric.calcMode === "AMOUNT" ? Math.round(n) : null, rate: rubric.calcMode === "RATE" ? n : null, quantity: rubric.calcMode === "HOURS" ? n : null, note: v.note || null },
+        json: { employeeId: v.employeeId, rubricId: v.rubricId, amount: mode === "AMOUNT" ? Math.round(n) : null, rate: mode === "RATE" ? n : null, quantity: mode === "HOURS" ? n : null, note: v.note || null },
       });
       toast.success("Élément ajouté. Recalculez les bulletins pour l'intégrer.");
       onClose(true);
@@ -765,7 +778,7 @@ function VariableModal({ periodId, employees, rubrics, onClose }: { periodId: st
           <Button variant="secondary" onClick={() => onClose(false)}>
             Annuler
           </Button>
-          <Button onClick={submit} disabled={saving || !v.employeeId || !v.rubricId || !v.value}>
+          <Button onClick={submit} disabled={saving || !v.employeeId || !v.rubricId || !v.value || (mode === "RATE" && Number(v.value) > 100)}>
             Ajouter
           </Button>
         </>
@@ -799,8 +812,18 @@ function VariableModal({ periodId, employees, rubrics, onClose }: { periodId: st
             </Select>
           )}
         </Field>
-        <Field label={rubric?.calcMode === "HOURS" ? "Nombre d'heures" : rubric?.calcMode === "RATE" ? "Taux (%)" : "Montant (FCFA)"} required>
-          {(id) => <Input id={id} type="number" step="any" min={0} value={v.value} onChange={(e) => setV({ ...v, value: e.target.value })} />}
+        {acceptsPercent(rubric) && (
+          <Field label="Mode de retenue">
+            {(id) => (
+              <Select id={id} value={v.percent ? "RATE" : "AMOUNT"} onChange={(e) => setV({ ...v, percent: e.target.value === "RATE", value: "" })}>
+                <option value="AMOUNT">Montant (FCFA)</option>
+                <option value="RATE">Pourcentage (%) du salaire de base</option>
+              </Select>
+            )}
+          </Field>
+        )}
+        <Field label={mode === "HOURS" ? "Nombre d'heures" : mode === "RATE" ? "Taux (%)" : "Montant (FCFA)"} required>
+          {(id) => <Input id={id} type="number" step="any" min={0} max={mode === "RATE" ? 100 : undefined} value={v.value} onChange={(e) => setV({ ...v, value: e.target.value })} />}
         </Field>
         <Field label="Note">
           {(id) => <Input id={id} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} maxLength={300} />}

@@ -290,7 +290,8 @@ export function computePayslip(input: PayInput, p: PayrollParams): PayResult {
 
   // 4. Autres retenues (avances, prêts, retenues diverses).
   for (const it of input.items.filter((i) => i.rubric.kind === "DEDUCTION").sort(byOrder)) {
-    const isRate = it.rubric.calcMode === "RATE";
+    // Une retenue au montant peut aussi être saisie en % (du salaire de base, sauf base propre à la rubrique).
+    const isRate = it.rubric.calcMode === "RATE" || (it.rubric.calcMode === "AMOUNT" && it.amount == null && it.rate != null);
     const base = isRate ? baseValue(it.rubric.base) : null;
     const amount = isRate ? round(((base ?? 0) * rateOf(it)) / 100) : round(amountOf(it));
     if (amount === 0) continue;
