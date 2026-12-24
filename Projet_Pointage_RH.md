@@ -387,6 +387,7 @@ Compteurs « à traiter » (heures sup, autorisations et missions en attente) : 
 | 2026-10-29 | §14 | Menu WhatsApp des stagiaires sans les entrées heures sup (6 et 8), réponse explicative s'ils les demandent. |
 | 2026-11-16 | §9 | Webhook WhatsApp : signature Meta vérifiée (`X-Hub-Signature-256`), appels non signés refusés ; URL du webhook chez Meta passée sur `www.staf-track.com` (le bot ne recevait plus rien à cause de la redirection 308). |
 | 2026-12-17 | §15 | Module Paie : espace Paie (dossiers, présences paie, calcul CNPS/IRPP/CAC/CFC/FNE/RAV/TDL, circuit RH → DAF → DG, bulletins PDF, états, archives), rôle `DAF`, champ `employees.clocks_in`, migration `20261217120000_payroll`, `pnpm payroll:init`, `pnpm test`. |
+| 2026-12-24 | §15 | Bulletin PDF : logo de la société agrandi et centré dans la case employeur, nom et coordonnées centrés dessous |
 | 2026-12-24 | §15.4 | Paie : « Retenue diverse » saisie en montant (FCFA) ou en % du salaire de base (éléments du mois, « Modifier le bulletin », éléments fixes) |
 | 2026-12-22 | §15.3 | Paie : étape « Validation DG » retirée (la DAF valide), suppression d'un bulletin, filigrane PROVISOIRE retiré, bouton « Changer de société » |
 | 2026-12-22 | §15.3 | Paie : modifier ou supprimer un bulletin, reprendre ou supprimer une paie entamée pendant la validation ; supérieur hiérarchique en saisie libre (`payroll_profiles.manager_name`, migration `20261222120000_payroll_manager_name`) |
