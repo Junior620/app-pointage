@@ -122,6 +122,7 @@ const TENANT_MODELS = new Set<string>([
   "PublicSubmissionLog",
   "Internship",
   "PayrollEmployer",
+  "PayrollLetterhead",
   "PayrollAccess",
   "PayrollProfile",
   "PayrollContract",

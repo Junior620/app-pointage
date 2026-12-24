@@ -69,6 +69,7 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
     canEdit: can(ctx.access, structure, "edit") && period.status === "PREPARATION",
     // Tant que rien n'est validé, la RH peut modifier ou supprimer, même une paie déjà envoyée au contrôle.
     canAmend: can(ctx.access, structure, "edit") && (period.status === "PREPARATION" || IN_REVIEW.includes(period.status)),
+    canTransfer: can(ctx.access, structure, "transfer"),
     unvalidatedParameters: unvalidated,
   });
 });

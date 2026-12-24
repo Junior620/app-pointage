@@ -142,6 +142,7 @@ model Organization {
   publicSubmissionLogs   PublicSubmissionLog[]
   internships            Internship[]
   payrollEmployers       PayrollEmployer[]
+  payrollLetterheads     PayrollLetterhead[]
   payrollAccesses        PayrollAccess[]
   payrollProfiles        PayrollProfile[]
   payrollContracts       PayrollContract[]
@@ -677,12 +678,37 @@ model PayrollEmployer {
    */
   matriculePrefix String          @map("matricule_prefix")
   nextMatricule   Int             @default(1) @map("next_matricule")
+  /**
+   * Ordre de virement : banque destinataire, référence, signataires (TransferSettings).
+   */
+  transferOrder   Json?           @map("transfer_order")
+  /**
+   * Dernier numéro d'ordre de virement utilisé, par année.
+   */
+  transferYear    Int?            @map("transfer_year")
+  transferSeq     Int             @default(0) @map("transfer_seq")
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
   periods         PayrollPeriod[]
 
   @@unique([organizationId, structure])
   @@map("payroll_employers")
+}
+
+/**
+ * Papier à en-tête Word d'une société, avec le repère {{ordre}} (table à part : le fichier n'est lu qu'à l'édition).
+ */
+model PayrollLetterhead {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  structure      Structure
+  fileName       String       @map("file_name")
+  data           Bytes
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@unique([organizationId, structure])
+  @@map("payroll_letterheads")
 }
 
 model PayrollAccess {
