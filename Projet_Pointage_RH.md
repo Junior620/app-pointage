@@ -387,6 +387,7 @@ Compteurs « à traiter » (heures sup, autorisations et missions en attente) : 
 | 2026-10-29 | §14 | Menu WhatsApp des stagiaires sans les entrées heures sup (6 et 8), réponse explicative s'ils les demandent. |
 | 2026-11-16 | §9 | Webhook WhatsApp : signature Meta vérifiée (`X-Hub-Signature-256`), appels non signés refusés ; URL du webhook chez Meta passée sur `www.staf-track.com` (le bot ne recevait plus rien à cause de la redirection 308). |
 | 2026-12-17 | §15 | Module Paie : espace Paie (dossiers, présences paie, calcul CNPS/IRPP/CAC/CFC/FNE/RAV/TDL, circuit RH → DAF → DG, bulletins PDF, états, archives), rôle `DAF`, champ `employees.clocks_in`, migration `20261217120000_payroll`, `pnpm payroll:init`, `pnpm test`. |
+| 2026-12-28 | §15.7 | Paie : ordre de virement de SCPB (forme « Liste numérotée »), forme choisie par société |
 | 2026-12-24 | §15.7 | Paie : ordre de virement des salaires en Word sur le papier à en-tête de la société (migration `20261224120000_payroll_transfer_orders`) |
 | 2026-12-24 | §15 | Bulletin PDF : logo de la société agrandi et centré dans la case employeur, nom et coordonnées centrés dessous |
 | 2026-12-24 | §15.4 | Paie : « Retenue diverse » saisie en montant (FCFA) ou en % du salaire de base (éléments du mois, « Modifier le bulletin », éléments fixes) |
@@ -526,6 +527,8 @@ En préparation → Contrôle RH → Vérification DAF → Validée → Clôtur�
 ### 15.7 Ordres de virement (`src/lib/payroll/transfer-order*.ts`)
 
 Bouton « Ordre de virement » de la paie du mois (droit `transfer` : tous les profils sauf Consultation), une fois la paie **validée par la DAF**. Le document Word est écrit sur le papier à en-tête de la société : un ordre par banque des salariés (agences regroupées) ou un seul pour tous, total en toutes lettres, référence numérotée par année. Le compte vient du dossier du salarié, le net du bulletin ; les salariés payés autrement ou sans compte sont listés à part. Chaque édition est journalisée (`PAYROLL_TRANSFER_ORDER`).
+
+Deux formes de lettre (`TransferLayout`, réglable par société) : **LETTRE** (AFREXIA : un ordre par banque, deux signataires) et **LISTE** (SCPB : tableau numéroté, agence sous la banque, un seul ordre, signataires facultatifs).
 
 Réglages par société dans Paie › Paramètres › Sociétés : compte débité, destinataire, référence, signataires, papier à en-tête. **Le dépôt GitHub est public** : papiers à en-tête, comptes et signataires restent en base (`payroll_letterheads`, `payroll_employers.transfer_order`), jamais dans le code. Le papier à en-tête est un `.docx` dont le décor est dans l'en-tête Word (répété sur chaque page) et dont le corps contient le repère `{{ordre}}`.
 
