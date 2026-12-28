@@ -4,9 +4,11 @@ import { assertCan, PayrollNotFoundError } from "@/lib/payroll/access";
 import { createAuditLog } from "@/lib/audit";
 
 const text = z.string().trim().max(200).default("");
+const lines = z.string().trim().max(500).default("");
 const transferSchema = z.object({
-  bankAddressee: text,
-  bankAddress: text,
+  layout: z.enum(["LETTRE", "LISTE"]).optional(),
+  bankAddressee: lines,
+  bankAddress: lines,
   attention: text,
   greeting: text,
   refPrefix: text,

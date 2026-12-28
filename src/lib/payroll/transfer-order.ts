@@ -1,8 +1,17 @@
 /** Ordre de virement des salaires : textes et regroupements (fonctions pures, sans accès à la base). */
 
+/**
+ * Forme de la lettre : LETTRE (modèle AFREXIA : un ordre par banque, deux signataires) ou
+ * LISTE (modèle SCPB : tableau numéroté, agence sous la banque, un seul ordre).
+ */
+export type TransferLayout = "LETTRE" | "LISTE";
+export const TRANSFER_LAYOUTS: Record<TransferLayout, string> = { LETTRE: "Lettre par banque (modèle AFREXIA)", LISTE: "Liste numérotée (modèle SCPB)" };
+
 /** Réglages d'une société, saisis dans Paie › Paramètres. */
 export type TransferSettings = {
-  /** « MONSIEUR LE DIRECTEUR GENERAL DE … » */
+  /** Absent : forme habituelle de la société (layoutOf). */
+  layout?: TransferLayout;
+  /** « A MONSIEUR LE DIRECTEUR GENERAL DE … », une ou plusieurs lignes. */
   bankAddressee: string;
   bankAddress: string;
   attention: string;
@@ -14,6 +23,8 @@ export type TransferSettings = {
 };
 
 export const EMPTY_TRANSFER_SETTINGS: TransferSettings = { bankAddressee: "", bankAddress: "", attention: "", greeting: "", refPrefix: "", signatories: [] };
+
+export const layoutOf = (s: Pick<TransferSettings, "layout"> | null | undefined, structure: string): TransferLayout => s?.layout ?? (structure === "SCPB" ? "LISTE" : "LETTRE");
 
 export type TransferLine = { employeeId: string; name: string; bankName: string; account: string; net: number };
 /** `bank` : banque commune à toutes les lignes, null si l'ordre mélange plusieurs banques. */
@@ -80,6 +91,12 @@ export function formatAccount(account: string): string {
   return /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(c) ? c.replace(/(.{4})(?=.)/g, "$1 ") : account.trim();
 }
 
+/** IBAN camerounais découpé comme un RIB : CM21 banque agence compte clé. */
+export function formatRib(account: string): string {
+  const m = /^(CM\d{2})(\d{5})(\d{5})(\d{11})(\d{2})$/.exec(compact(account));
+  return m ? m.slice(1).join(" ") : formatAccount(account);
+}
+
 /** IBAN mal formé ou clé de contrôle fausse ; les numéros qui ne sont pas des IBAN ne sont pas contrôlés. */
 export function suspiciousIban(account: string): boolean {
   const c = compact(account);
@@ -92,6 +109,8 @@ export function suspiciousIban(account: string): boolean {
 
 /** Banque sans l'agence : « Banque X-Akwa » et « Banque X, Bonanjo » → « Banque X ». */
 export const bankOf = (bankName: string) => bankName.split(/\s*[-–—,(]\s*(?!bank)/i)[0].trim();
+/** Agence : ce qui suit la banque (« Banque X-Akwa » → « Akwa »). */
+export const branchOf = (bankName: string) => bankName.trim().slice(bankOf(bankName).length).replace(/^[\s\-–—,(]+|\)\s*$/g, "").trim();
 const bankKey = (bankName: string) => bankOf(bankName).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function groupLines(lines: TransferLine[], perBank: boolean): TransferGroup[] {

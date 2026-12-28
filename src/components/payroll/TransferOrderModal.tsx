@@ -12,12 +12,13 @@ import { useToast } from "@/components/ui/Toaster";
 import { api, errorMessage } from "@/components/payroll/use-payroll";
 import { downloadBlob } from "@/lib/documents/download";
 import { fmtMoney, monthLabel } from "@/lib/payroll/labels";
-import { formatAccount, groupLines, reference, type TransferLine } from "@/lib/payroll/transfer-order";
+import { formatAccount, groupLines, reference, type TransferLayout, type TransferLine } from "@/lib/payroll/transfer-order";
 
 type Preview = {
   lines: (TransferLine & { warnings: string[] })[];
   excluded: { name: string; reason: string }[];
   blockers: string[];
+  layout: TransferLayout;
   refPrefix: string;
   last: { year: number | null; number: number };
 };
@@ -34,7 +35,8 @@ export function TransferOrderModal({ periodId, month, structure, onClose }: { pe
   const [date, setDate] = useState(today);
   /** Vide : numéro proposé d'après le dernier ordre de l'année. */
   const [number, setNumber] = useState("");
-  const [perBank, setPerBank] = useState(true);
+  /** null : présentation habituelle de la société. */
+  const [choice, setChoice] = useState<boolean | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
@@ -48,6 +50,7 @@ export function TransferOrderModal({ periodId, month, structure, onClose }: { pe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [periodId]);
 
+  const perBank = choice ?? data?.layout !== "LISTE";
   const lines = useMemo(() => data?.lines.filter((l) => !skipped.has(l.employeeId)) ?? [], [data, skipped]);
   const groups = useMemo(() => (lines.length ? groupLines(lines, perBank) : []), [lines, perBank]);
   const year = Number(date.slice(0, 4));
@@ -127,7 +130,7 @@ export function TransferOrderModal({ periodId, month, structure, onClose }: { pe
             </Field>
             <Field label="Présentation">
               {(id) => (
-                <Select id={id} value={perBank ? "bank" : "all"} onChange={(e) => setPerBank(e.target.value === "bank")}>
+                <Select id={id} value={perBank ? "bank" : "all"} onChange={(e) => setChoice(e.target.value === "bank")}>
                   <option value="bank">Un ordre par banque</option>
                   <option value="all">Un seul ordre</option>
                 </Select>

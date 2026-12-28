@@ -3,7 +3,7 @@ import type { PayrollPeriod, PayrollEmployer } from "@prisma/client";
 import { payrollRoute, json, periodWithRight, type PayrollCtx } from "@/lib/payroll/api";
 import { PayrollRuleError } from "@/lib/payroll/access";
 import { latestPerEmployee } from "@/lib/payroll/payslips";
-import { EMPTY_TRANSFER_SETTINGS, groupLines, reference, suspiciousIban, type TransferLine, type TransferSettings } from "@/lib/payroll/transfer-order";
+import { EMPTY_TRANSFER_SETTINGS, groupLines, layoutOf, reference, suspiciousIban, type TransferLine, type TransferSettings } from "@/lib/payroll/transfer-order";
 import { transferOrderDocx } from "@/lib/payroll/transfer-order-docx";
 import { createAuditLog } from "@/lib/audit";
 
@@ -21,7 +21,7 @@ function blockers(period: Period, hasLetterhead: boolean): string[] {
     !e.bankAccount && "le n° de compte de la société",
     !s.bankAddressee && "le destinataire à la banque",
     !s.greeting && "la formule d'appel",
-    !s.signatories.some((x) => x.name) && "au moins un signataire",
+    layoutOf(s, e.structure) === "LETTRE" && !s.signatories.some((x) => x.name) && "au moins un signataire",
   ].filter(Boolean);
   return [
     ...(period.status === "VALIDEE" || period.status === "CLOTUREE" ? [] : ["La paie doit d'abord être validée par la DAF : les montants peuvent encore changer."]),
@@ -68,7 +68,7 @@ export const GET = payrollRoute(async (_req, ctx, { id }) => {
   const period = await periodWithRight(ctx.db, ctx, id, "transfer");
   const hasLetterhead = (await ctx.db.payrollLetterhead.count(letterheadWhere(period))) > 0;
   const { transferYear, transferSeq } = period.employer;
-  return json({ ...(await transferLines(ctx, period)), blockers: blockers(period, hasLetterhead), refPrefix: settingsOf(period.employer).refPrefix, last: { year: transferYear, number: transferSeq } });
+  return json({ ...(await transferLines(ctx, period)), blockers: blockers(period, hasLetterhead), layout: layoutOf(settingsOf(period.employer), period.employer.structure), refPrefix: settingsOf(period.employer).refPrefix, last: { year: transferYear, number: transferSeq } });
 });
 
 const schema = z.object({
@@ -92,7 +92,7 @@ export const POST = payrollRoute(async (req, ctx, { id }) => {
   const settings = settingsOf(employer);
   const year = Number(input.date.slice(0, 4));
   const letters = groupLines(lines, input.perBank).map((group, i) => ({ group, reference: reference(settings.refPrefix, input.number + i, year) }));
-  const file = await transferOrderDocx(Buffer.from(letterhead.data), { month: period.month, date: input.date, city: employer.city, account: employer.bankAccount!, settings, letters });
+  const file = await transferOrderDocx(Buffer.from(letterhead.data), { layout: layoutOf(settings, employer.structure), month: period.month, date: input.date, city: employer.city, account: employer.bankAccount!, settings, letters });
 
   const lastNumber = input.number + letters.length - 1;
   if (employer.transferYear !== year || lastNumber > employer.transferSeq) {

@@ -18,7 +18,7 @@ import { api, errorMessage, type PayrollMe } from "@/components/payroll/use-payr
 import { useUrlFilters } from "@/lib/use-url-filters";
 import { CALC_MODE_LABELS, RUBRIC_BASE_LABELS, RUBRIC_FREQUENCY_LABELS, RUBRIC_KIND_LABELS, fmtMoney } from "@/lib/payroll/labels";
 import { can, canAny } from "@/lib/payroll/rights";
-import { EMPTY_TRANSFER_SETTINGS, type TransferSettings } from "@/lib/payroll/transfer-order";
+import { EMPTY_TRANSFER_SETTINGS, TRANSFER_LAYOUTS, layoutOf, type TransferLayout, type TransferSettings } from "@/lib/payroll/transfer-order";
 import { cn } from "@/lib/utils";
 
 const TABS = { parametres: "Taux et barèmes", rubriques: "Rubriques", employeurs: "Sociétés" } as const;
@@ -576,9 +576,9 @@ type Employer = {
   letterhead: { fileName: string; updatedAt: string } | null;
 };
 
-const TRANSFER_FIELDS: [Exclude<keyof TransferSettings, "signatories">, string, string][] = [
-  ["bankAddressee", "Destinataire à la banque", "A MONSIEUR LE DIRECTEUR GENERAL DE …"],
-  ["bankAddress", "Adresse de la banque", "BP : … - Ville (Pays)"],
+const TRANSFER_FIELDS: [Exclude<keyof TransferSettings, "signatories" | "layout">, string, string][] = [
+  ["bankAddressee", "Destinataire à la banque", "A MONSIEUR LE DIRECTEUR GENERAL\nDE …"],
+  ["bankAddress", "Adresse de la banque", "BP : … - Ville (Pays)\nTél. : …"],
   ["attention", "À l'attention de", "Chef d'Agence …"],
   ["greeting", "Formule d'appel", "Monsieur le Chef d'Agence"],
   ["refPrefix", "Début de la référence", "DG/XX (donne DG/XX/001/2026)"],
@@ -717,15 +717,26 @@ function EmployerModal({ employer, onClose }: { employer: Employer; onClose: (re
           {(id) => <Textarea id={id} value={v.establishments ?? ""} onChange={(e) => setV({ ...v, establishments: e.target.value })} />}
         </Field>
         <h3 className="border-t border-slate-200 pt-4 text-sm font-semibold text-slate-900 sm:col-span-2">Ordre de virement des salaires</h3>
+        <Field label="Forme de l'ordre" className="sm:col-span-2">
+          {(id) => (
+            <Select id={id} value={layoutOf(transfer, employer.structure)} onChange={(e) => setTransfer({ layout: e.target.value as TransferLayout })}>
+              {(Object.keys(TRANSFER_LAYOUTS) as TransferLayout[]).map((k) => (
+                <option key={k} value={k}>
+                  {TRANSFER_LAYOUTS[k]}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
         {TRANSFER_FIELDS.map(([k, l, example]) => (
           <Field key={k} label={l}>
-            {(id) => <Input id={id} value={transfer[k]} placeholder={example} onChange={(e) => setTransfer({ [k]: e.target.value })} maxLength={200} />}
+            {(id) => k === "bankAddressee" || k === "bankAddress" ? <Textarea id={id} rows={3} value={transfer[k]} placeholder={example} onChange={(e) => setTransfer({ [k]: e.target.value })} maxLength={500} /> : <Input id={id} value={transfer[k]} placeholder={example} onChange={(e) => setTransfer({ [k]: e.target.value })} maxLength={200} />}
           </Field>
         ))}
         <div className="hidden sm:block" />
         {[0, 1].map((i) => (
           <div key={i} className="contents">
-            <Field label={`Signataire ${i + 1}`}>
+            <Field label={`Signataire ${i + 1}`} hint={i === 0 && layoutOf(transfer, employer.structure) === "LISTE" ? "Facultatif avec cette forme." : undefined}>
               {(id) => <Input id={id} value={transfer.signatories[i]?.name ?? ""} placeholder="M. NOM Prénom" onChange={(e) => setSignatory(i, { name: e.target.value })} maxLength={200} />}
             </Field>
             <Field label={`Fonction du signataire ${i + 1}`}>

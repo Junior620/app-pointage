@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankOf, formatAccount, groupLines, introText, letterDate, numberInWords, ofMonth, reference, suspiciousIban, type TransferLine } from "./transfer-order";
+import { bankOf, branchOf, formatAccount, formatRib, groupLines, introText, layoutOf, letterDate, numberInWords, ofMonth, reference, suspiciousIban, type TransferLine } from "./transfer-order";
 
 const l = (bankName: string, net = 1000): TransferLine => ({ employeeId: bankName, name: "X", bankName, account: "1", net });
 
@@ -27,6 +27,8 @@ describe("ordre de virement", () => {
     expect(suspiciousIban("FR76 3000 6000 0112 3456 7890 189")).toBe(false);
     expect(suspiciousIban("FR76 3000 6000 0112 3456 7890 188")).toBe(true);
     expect(suspiciousIban("CM21 1000")).toBe(true);
+    expect(formatRib("CM21 1111 1222 2233 3333 3333 344")).toBe("CM21 11111 22222 33333333333 44");
+    expect(formatRib("FR7630006000011234567890189")).toBe("FR76 3000 6000 0112 3456 7890 189");
     expect(suspiciousIban("10040-01002-1")).toBe(false);
   });
   it("un ordre par banque, agences et accents confondus", () => {
@@ -35,6 +37,10 @@ describe("ordre de virement", () => {
     expect(groupLines(lines, false).map((g) => [g.bank, g.lines.length, g.total])).toEqual([[null, 3, 2500]]);
     expect(groupLines(lines.slice(0, 2), false)[0].bank).toBe("Société Exemple");
     expect(bankOf("CCA-Bank")).toBe("CCA-Bank");
+    expect(["Banque X-Akwa", "Banque X (Bonanjo)", "Banque X, Akwa Boulevard", "CCA-Bank - Bonabéri", "Banque X"].map(branchOf)).toEqual(["Akwa", "Bonanjo", "Akwa Boulevard", "Bonabéri", ""]);
+  });
+  it("forme habituelle de chaque société, modifiable", () => {
+    expect([layoutOf(null, "SCPB"), layoutOf({}, "AFREXIA"), layoutOf({ layout: "LETTRE" }, "SCPB")]).toEqual(["LISTE", "LETTRE", "LETTRE"]);
   });
   it("phrase d'introduction", () => {
     const [a, b] = groupLines([l("Société Exemple-Bonanjo"), l("Société Exemple-Akwa"), l("Autre Bank")], true);
